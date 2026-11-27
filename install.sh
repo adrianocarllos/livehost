@@ -89,7 +89,7 @@ else
     elif command -v wget >/dev/null; then wget -qO "$TMP/src.tgz" "$URL"
     else die "curl or wget is required."; fi
     tar -xzf "$TMP/src.tgz" -C "$TMP"
-    SRC=$(find "$TMP" -maxdepth 2 -name livehost.py -path '*/livehost/*' -printf '%h\n' | head -1)
+    SRC=$(find "$TMP" -maxdepth 3 -name livehost.py -path '*/livehost/*' -printf '%h\n' | head -1)
     SRC=${SRC%/livehost}
     [ -f "$SRC/livehost/livehost.py" ] || die "Download looks incomplete."
 fi
