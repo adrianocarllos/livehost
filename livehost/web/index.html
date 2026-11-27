@@ -136,6 +136,7 @@
             latHint: 'from your browser to the server', noReply: 'no reply',
             apps: 'Applications', appsHint: 'Real memory per app (shared memory split, never counted twice) · CPU as % of the whole machine',
             app: 'Application', ramPct: '% RAM', procs: 'Proc.', waiting: 'Waiting for data…', total: 'All applications',
+            system: ['System', 'Linux services: systemd, ssh, cron, logs…'], users: ['User sessions', 'logged-in shells and their commands'],
             kinds: { sys: 'OS', user: 'User', container: 'Docker', app: 'App', infra: 'Infra' }
         },
         pt: {
@@ -145,6 +146,7 @@
             latHint: 'do seu navegador até o servidor', noReply: 'sem resposta',
             apps: 'Aplicações', appsHint: 'RAM real de cada aplicação (memória compartilhada dividida, sem contar em dobro) · CPU em % da máquina toda',
             app: 'Aplicação', ramPct: '% RAM', procs: 'Proc.', waiting: 'Aguardando dados…', total: 'Total das aplicações',
+            system: ['Sistema', 'Serviços do Linux: systemd, ssh, cron, logs…'], users: ['Sessões de usuário', 'terminais conectados e seus comandos'],
             kinds: { sys: 'SO', user: 'Usuário', container: 'Docker', app: 'App', infra: 'Infra' }
         }
     };
@@ -310,11 +312,14 @@
                 const tag = tr.querySelector('.tag');
                 tag.classList.add(a.kind);
                 tag.textContent = KIND_LABEL[a.kind] || T.kinds[a.kind] || a.kind;
+                const fixed = a.kind === 'sys' ? T.system : a.kind === 'user' ? T.users : null;
+                if (fixed) { a.name = fixed[0]; a.desc = fixed[1]; }
                 tr.querySelector('.nome').textContent = a.name;
                 r = { tr, desc: tr.querySelector('.desc'), bar: tr.querySelector('.bar i'), mem: tr.querySelector('.mem'), td: tr.children };
                 rows.set(key, r);
             }
-            r.desc.textContent = a.desc; r.desc.title = a.desc;
+            const fixedDesc = a.kind === 'sys' ? T.system[1] : a.kind === 'user' ? T.users[1] : a.desc;
+            r.desc.textContent = fixedDesc; r.desc.title = fixedDesc;
             r.bar.style.width = (100 * a.mem_mb / biggest).toFixed(1) + '%';
             r.mem.textContent = memText(a.mem_mb);
             r.td[2].textContent = fmt(100 * a.mem_mb / s.mem_total_mb, 1) + '%';
