@@ -15,7 +15,7 @@ No history, no database, no agents, no dependencies — a single Python file tha
 - **4 live gauges** with a mechanical needle: CPU, RAM, network traffic (↓/↑), and latency from *your browser* to the server.
 - **Per-application memory and CPU**, grouped by systemd service and Docker container. Memory is **PSS**: shared memory is split between the processes that share it, so nothing is counted twice (unlike the RES column in `top`/`htop`).
 - Linux's own services (ssh, cron, systemd-*…) are folded into one *System* row, so the table shows **your** apps.
-- **Costs nothing when nobody is looking**: it only collects while a page is open (~10 MB RAM idle).
+- **Tiny footprint: about 10–15 MB of RAM.** It only collects while a page is open: with nobody watching it uses no CPU at all; with the page open, about 10 % of one CPU core (1 reading per second).
 - Login with a hashed password (PBKDF2), 5-minute lockout after 10 different wrong passwords (failures are logged: `sudo livehost logs`), hardened systemd sandbox — see [SECURITY.md](SECURITY.md), HTTPS via nginx + Let's Encrypt set up by the installer.
 - English and Portuguese UI (follows the browser language). Works on phones.
 
