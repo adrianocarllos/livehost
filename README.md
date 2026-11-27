@@ -23,7 +23,7 @@ No history, no database, no agents, no dependencies — a single Python file tha
 - **Per-application memory and CPU**, grouped by systemd service and Docker container. Memory is **PSS**: shared memory is split between the processes that share it, so nothing is counted twice (unlike the RES column in `top`/`htop`).
 - Linux's own services (ssh, cron, systemd-*…) are folded into one *System* row, so the table shows **your** apps.
 - **Costs nothing when nobody is looking**: it only collects while a page is open (~10 MB RAM idle).
-- Login with a hashed password (PBKDF2), 5-minute lockout after 10 different wrong passwords (failures are logged: `sudo livehost logs`), HTTPS via nginx + Let's Encrypt set up by the installer.
+- Login with a hashed password (PBKDF2), 5-minute lockout after 10 different wrong passwords (failures are logged: `sudo livehost logs`), hardened systemd sandbox — see [SECURITY.md](SECURITY.md), HTTPS via nginx + Let's Encrypt set up by the installer.
 - English and Portuguese UI (follows the browser language). Works on phones.
 
 ## Install
@@ -68,6 +68,14 @@ curl -fsSL https://raw.githubusercontent.com/adrianocarllos/livehost/main/instal
 | `LIVEHOST_NO_AUTH=1` | `local` mode only: no login (when your proxy already authenticates) |
 | `LIVEHOST_RECONFIGURE=1` | ask everything again on an existing install |
 | `LIVEHOST_NONINTERACTIVE=1` | never prompt, use defaults |
+| `LIVEHOST_VERSION` | install a release tag (e.g. `v1.0.5`) instead of the latest `main` |
+| `LIVEHOST_TRUST_PROXY=1` | `local` mode behind your own proxy that overwrites `X-Real-IP` (set in `/etc/livehost/livehost.conf`) |
+
+To install a fixed version (see [releases](https://github.com/adrianocarllos/livehost/tags)):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/adrianocarllos/livehost/v1.0.5/install.sh | sudo LIVEHOST_VERSION=v1.0.5 bash
+```
 
 > Option 1 runs `certbot --agree-tos`: by choosing it you accept the [Let's Encrypt Subscriber Agreement](https://letsencrypt.org/repository/).
 
@@ -167,6 +175,9 @@ then `sudo livehost restart`.
 - LiveHost runs as root **only to read other processes' memory** (`smaps_rollup`); the systemd unit drops every capability except the ones needed, mounts the filesystem read-only and caps it at 100 MB RAM / 25 % CPU.
 - Prefer option 1 (HTTPS). Option 2 sends the password with HTTP Basic auth **unencrypted**.
 - The page shows service names and resource usage — keep the login on.
+- Behind your own proxy (option 3), make it overwrite `X-Real-IP` and set `LIVEHOST_TRUST_PROXY=1`.
+
+Full security model, limits and how to report a vulnerability: [SECURITY.md](SECURITY.md).
 
 ## FAQ
 

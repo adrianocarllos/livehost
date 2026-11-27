@@ -24,6 +24,18 @@ ProtectControlGroups=true
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 RestrictSUIDSGID=true
 LockPersonality=true
+RestrictNamespaces=true
+RestrictRealtime=true
+ProtectClock=true
+ProtectHostname=true
+ProtectKernelLogs=true
+MemoryDenyWriteExecute=true
+UMask=0077
+# CAP_SYS_PTRACE is needed to *read* /proc/<pid>/smaps_rollup of other users' processes.
+# Block the syscalls that would let it *control* them (ptrace, process_vm_writev...).
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@debug @mount @module @raw-io @reboot @swap @cpu-emulation @obsolete @privileged
 MemoryMax=100M
 CPUQuota=25%
 

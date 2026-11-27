@@ -35,7 +35,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.0.4"
+VERSION = "1.0.5"
 
 BIND = os.environ.get("LIVEHOST_BIND", "127.0.0.1")
 PORT = int(os.environ.get("LIVEHOST_PORT", "8097"))
@@ -44,6 +44,11 @@ PASSWORD_HASH = os.environ.get("LIVEHOST_PASSWORD_HASH", "").strip()
 APPS_FILE = os.environ.get("LIVEHOST_APPS_FILE", "/etc/livehost/apps.conf")
 TITLE = os.environ.get("LIVEHOST_TITLE", "").strip() or socket.gethostname()
 MAX_CLIENTS = int(os.environ.get("LIVEHOST_MAX_CLIENTS", "20"))
+MAX_CONNECTIONS = int(os.environ.get("LIVEHOST_MAX_CONNECTIONS", "64"))
+# Trust X-Real-IP / X-Forwarded-Proto only from a local reverse proxy that *overwrites* them
+# (the nginx site made by the installer does). Otherwise a client could fake its IP and dodge the lockout.
+TRUST_PROXY = os.environ.get("LIVEHOST_TRUST_PROXY",
+                             "1" if os.environ.get("LIVEHOST_MODE") == "domain" else "0") == "1"
 WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 INTERVAL = 1.0
 CLK_TCK = os.sysconf("SC_CLK_TCK")
@@ -448,6 +453,14 @@ class Auth:
         return bool(USER and PASSWORD_HASH)
 
     def _entry(self, ip, now):
+        if len(self.failures) > 2000:  # forget expired entries so many attacking IPs can't grow memory
+            for old in [k for k, v in self.failures.items() if now - v["first"] > self.WINDOW]:
+                del self.failures[old]
+            if len(self.failures) > 2000:
+                self.failures.clear()
+        if len(self.good) > 200:
+            for old in [k for k, exp in self.good.items() if exp <= now]:
+                del self.good[old]
         e = self.failures.get(ip)
         if e is None or now - e["first"] > self.WINDOW:
             e = {"first": now, "bad": set()}
@@ -491,18 +504,25 @@ class Auth:
 auth = Auth()
 
 
+CSP = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; "
+       "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "LiveHost"
     sys_version = ""
+    timeout = 30  # a client that stops sending (slowloris) is dropped after 30 s
 
     def log_message(self, *args):
         pass
 
+    def from_trusted_proxy(self):
+        return TRUST_PROXY and self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
     def client_ip(self):
-        # Behind a local reverse proxy, trust X-Real-IP for the lockout counter.
-        if self.client_address[0] in ("127.0.0.1", "::1"):
-            return self.headers.get("X-Real-IP", self.client_address[0])
+        if self.from_trusted_proxy():
+            return self.headers.get("X-Real-IP", self.client_address[0]).strip()[:64]
         return self.client_address[0]
 
     def send(self, code, body=b"", ctype="text/plain; charset=utf-8", extra=None):
@@ -513,6 +533,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", CSP)
+        if self.from_trusted_proxy() and self.headers.get("X-Forwarded-Proto") == "https":
+            self.send_header("Strict-Transport-Security", "max-age=31536000")
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -577,11 +600,26 @@ class Handler(BaseHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+    request_queue_size = 64
 
     def __init__(self, addr, handler):
         if ":" in addr[0]:
             self.address_family = socket.AF_INET6
+        self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         super().__init__(addr, handler)
+
+    def process_request(self, request, client_address):
+        # cap simultaneous connections (one thread each) so a flood can't exhaust the service
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        super().process_request(request, client_address)
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
 
 
 def main():

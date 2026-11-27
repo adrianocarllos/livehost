@@ -1,7 +1,11 @@
 # LiveHost behind Caddy (automatic HTTPS). Install LiveHost with option 3 (local),
-# then add this block to your Caddyfile and reload Caddy.
+# add to /etc/livehost/livehost.conf:
+#     LIVEHOST_TRUST_PROXY=1
+# then add this block to your Caddyfile, reload Caddy and run: sudo livehost restart
 monitor.example.com {
     reverse_proxy 127.0.0.1:8097 {
+        # LiveHost uses this for the per-IP login lockout; overwrite whatever the client sent
+        header_up X-Real-IP {remote_host}
         flush_interval -1   # live stream (Server-Sent Events): send each update immediately
     }
 }

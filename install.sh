@@ -10,7 +10,8 @@
 set -euo pipefail
 
 REPO="${LIVEHOST_REPO:-adrianocarllos/livehost}"
-BRANCH="${LIVEHOST_BRANCH:-main}"
+# LIVEHOST_VERSION=v1.0.5 installs that release; default: latest code on main
+BRANCH="${LIVEHOST_VERSION:-${LIVEHOST_BRANCH:-main}}"
 PREFIX=/opt/livehost
 CONF_DIR=/etc/livehost
 CONF="$CONF_DIR/livehost.conf"
@@ -83,7 +84,7 @@ if [ -n "$SELF_DIR" ] && [ -f "$SELF_DIR/livehost/livehost.py" ]; then
     SRC=$SELF_DIR
 else
     TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
-    URL="https://github.com/$REPO/archive/refs/heads/$BRANCH.tar.gz"
+    URL="https://github.com/$REPO/archive/$BRANCH.tar.gz"   # works for branches and tags
     info "Downloading LiveHost ($REPO@$BRANCH)…"
     if command -v curl >/dev/null; then curl -fsSL "$URL" -o "$TMP/src.tgz"
     elif command -v wget >/dev/null; then wget -qO "$TMP/src.tgz" "$URL"

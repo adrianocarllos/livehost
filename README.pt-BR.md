@@ -125,6 +125,13 @@ e rode `sudo livehost restart`.
 - O LiveHost roda como root **só para ler a memória dos outros processos** (`smaps_rollup`); a unit do systemd remove todas as permissões exceto as necessárias, monta o sistema de arquivos como somente leitura e limita o serviço a 100 MB de RAM / 25 % de CPU.
 - Prefira a opção 1 (HTTPS). Na opção 2 a senha trafega **sem criptografia**.
 - A página mostra nomes de serviços e consumo — mantenha o login ligado.
+- Atrás do seu próprio proxy (opção 3), faça o proxy sobrescrever o `X-Real-IP` e configure `LIVEHOST_TRUST_PROXY=1`.
+- Para não confiar automaticamente em código novo, instale uma versão fixa:
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/adrianocarllos/livehost/v1.0.5/install.sh | sudo LIVEHOST_VERSION=v1.0.5 bash
+  ```
+
+Modelo de segurança completo, limites e como reportar uma falha: [SECURITY.md](SECURITY.md) (em inglês).
 
 ## Perguntas frequentes
 
