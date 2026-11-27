@@ -133,7 +133,7 @@
             connecting: 'connecting…', live: 'live', reconnecting: 'reconnecting…', up: 'up',
             cpu: 'CPU', ram: 'Memory', net: 'Network', lat: 'Latency',
             cores: 'cores', load: 'load', of: 'of', scale: 'scale',
-            latHint: 'from your browser to the server', noReply: 'no reply',
+            latHint: 'from your browser to the server', noReply: 'no reply', relogin: 'login expired · reload the page',
             apps: 'Applications', appsHint: 'Real memory per app (shared memory split, never counted twice) · CPU as % of the whole machine',
             app: 'Application', ramPct: '% RAM', procs: 'Proc.', waiting: 'Waiting for data…', total: 'All applications',
             system: ['System', 'Linux services: systemd, ssh, cron, logs…'], users: ['User sessions', 'logged-in shells and their commands'],
@@ -143,7 +143,7 @@
             connecting: 'conectando…', live: 'ao vivo', reconnecting: 'reconectando…', up: 'ligado há',
             cpu: 'CPU', ram: 'Memória RAM', net: 'Internet', lat: 'Latência',
             cores: 'núcleos', load: 'carga', of: 'de', scale: 'escala',
-            latHint: 'do seu navegador até o servidor', noReply: 'sem resposta',
+            latHint: 'do seu navegador até o servidor', noReply: 'sem resposta', relogin: 'login expirou · recarregue a página',
             apps: 'Aplicações', appsHint: 'RAM real de cada aplicação (memória compartilhada dividida, sem contar em dobro) · CPU em % da máquina toda',
             app: 'Aplicação', ramPct: '% RAM', procs: 'Proc.', waiting: 'Aguardando dados…', total: 'Total das aplicações',
             system: ['Sistema', 'Serviços do Linux: systemd, ssh, cron, logs…'], users: ['Sessões de usuário', 'terminais conectados e seus comandos'],
@@ -339,10 +339,20 @@
     const LAT_MAX = 200, samples = [];
     // built from location.origin so it also works when the page was opened as https://user:pass@host/
     const BASE = location.origin + location.pathname.replace(/[^/]*$/, '');
+    let pinger = null;
     async function measureLatency() {
         const t0 = performance.now();
         try {
-            await fetch(BASE + 'ping?_=' + Date.now(), { cache: 'no-store', credentials: 'same-origin' });
+            const res = await fetch(BASE + 'ping?_=' + Date.now(), { cache: 'no-store', credentials: 'same-origin' });
+            if (res.status === 401) {
+                // password changed or session lost: stop retrying with old credentials
+                clearInterval(pinger);
+                dot.classList.remove('on');
+                statusTxt.textContent = T.relogin;
+                dLat.set(0, '—', '');
+                dLat.sub.textContent = T.relogin;
+                return;
+            }
             samples.push(performance.now() - t0);
             if (samples.length > 3) samples.shift();
             const ms = [...samples].sort((a, b) => a - b)[Math.floor(samples.length / 2)]; // median of last 3
@@ -355,7 +365,7 @@
     }
     [dCpu, dRam, dNet].forEach(d => d.set(0, '–', ''));
     dLat.set(0, '–', 'ms');
-    measureLatency(); setInterval(measureLatency, 2000);
+    measureLatency(); pinger = setInterval(measureLatency, 2000);
     connect();
 })();
 </script>

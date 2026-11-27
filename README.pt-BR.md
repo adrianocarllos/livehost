@@ -12,7 +12,7 @@ Sem histórico, sem banco de dados, sem agentes, sem dependências: um único ar
 - **RAM e CPU de cada aplicação**, agrupadas por serviço do systemd e por container Docker. A memória é a **PSS**: a memória compartilhada é dividida entre os processos que a usam, então nada é contado duas vezes (diferente da coluna RES do `top`/`htop`).
 - Os serviços do próprio Linux (ssh, cron, systemd-*…) ficam juntos numa linha *Sistema*, para a tabela mostrar **as suas** aplicações.
 - **Não gasta nada quando ninguém está olhando**: só coleta enquanto alguma página está aberta (~10 MB de RAM parado).
-- Login com senha guardada como hash (PBKDF2), bloqueio após 10 tentativas erradas, HTTPS com nginx + Let's Encrypt configurado pelo instalador.
+- Login com senha guardada como hash (PBKDF2), bloqueio de 5 minutos após 10 senhas erradas diferentes (as falhas aparecem em `sudo livehost logs`), HTTPS com nginx + Let's Encrypt configurado pelo instalador.
 - Interface em português e inglês (segue o idioma do navegador). Funciona no celular.
 
 ## Instalação

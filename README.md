@@ -23,7 +23,7 @@ No history, no database, no agents, no dependencies — a single Python file tha
 - **Per-application memory and CPU**, grouped by systemd service and Docker container. Memory is **PSS**: shared memory is split between the processes that share it, so nothing is counted twice (unlike the RES column in `top`/`htop`).
 - Linux's own services (ssh, cron, systemd-*…) are folded into one *System* row, so the table shows **your** apps.
 - **Costs nothing when nobody is looking**: it only collects while a page is open (~10 MB RAM idle).
-- Login with a hashed password (PBKDF2), lockout after 10 wrong attempts, HTTPS via nginx + Let's Encrypt set up by the installer.
+- Login with a hashed password (PBKDF2), 5-minute lockout after 10 different wrong passwords (failures are logged: `sudo livehost logs`), HTTPS via nginx + Let's Encrypt set up by the installer.
 - English and Portuguese UI (follows the browser language). Works on phones.
 
 ## Install

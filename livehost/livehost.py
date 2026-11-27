@@ -35,7 +35,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.0.3"
+VERSION = "1.0.4"
 
 BIND = os.environ.get("LIVEHOST_BIND", "127.0.0.1")
 PORT = int(os.environ.get("LIVEHOST_PORT", "8097"))
@@ -429,43 +429,62 @@ CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; c
 
 
 class Auth:
-    """HTTP Basic auth with PBKDF2 hashes, a small cache of good headers and a per-IP lockout."""
+    """HTTP Basic auth with PBKDF2 hashes and a per-IP lockout.
+
+    The lockout counts *different* wrong passwords. A browser tab that keeps sending the
+    same old password (e.g. after the password was changed) counts once, so it can't lock
+    out the person who now types the right one.
+    """
+
+    MAX_WRONG = 10      # different wrong passwords per IP...
+    WINDOW = 300        # ...within 5 minutes -> locked until the window ends
 
     def __init__(self):
         self.lock = threading.Lock()
         self.good = {}      # sha256(header) -> expiry
-        self.failures = {}  # ip -> (count, first failure time)
+        self.failures = {}  # ip -> {"first": t, "bad": {sha256(header)}}
 
     def enabled(self):
         return bool(USER and PASSWORD_HASH)
 
+    def _entry(self, ip, now):
+        e = self.failures.get(ip)
+        if e is None or now - e["first"] > self.WINDOW:
+            e = {"first": now, "bad": set()}
+            self.failures[ip] = e
+        return e
+
     def check(self, header, ip):
         if not self.enabled():
             return True
+        if not header or not header.startswith("Basic "):
+            return False
         now = time.monotonic()
+        key = hashlib.sha256(header.encode()).hexdigest()
         with self.lock:
-            count, first = self.failures.get(ip, (0, now))
-            if count >= 10 and now - first < 300:
-                return False  # 10 wrong passwords -> 5 minutes locked
-            if not header or not header.startswith("Basic "):
-                return False
-            key = hashlib.sha256(header.encode()).hexdigest()
             if self.good.get(key, 0) > now:
                 return True
+            e = self._entry(ip, now)
+            if key in e["bad"]:
+                return False  # same wrong password again: refuse fast, don't count it twice
+            if len(e["bad"]) >= self.MAX_WRONG:
+                return False  # locked
         try:
             user, _, password = base64.b64decode(header[6:]).decode("utf-8").partition(":")
         except (ValueError, UnicodeDecodeError):
             user, password = "", ""
-        ok = hmac.compare_digest(user, USER) and verify_password(password, PASSWORD_HASH)
+        ok = hmac.compare_digest(user.encode(), USER.encode()) and verify_password(password, PASSWORD_HASH)
         with self.lock:
             if ok:
                 self.good[key] = now + 600
                 self.failures.pop(ip, None)
             else:
-                count, first = self.failures.get(ip, (0, now))
-                if now - first > 300:
-                    count, first = 0, now
-                self.failures[ip] = (count + 1, first)
+                e = self._entry(ip, now)
+                e["bad"].add(key)
+                locked = len(e["bad"]) >= self.MAX_WRONG
+                print(f"login failed: user={user[:40]!r} ip={ip}"
+                      + (f" -> {ip} locked for {self.WINDOW // 60} min" if locked else ""),
+                      file=sys.stderr, flush=True)
         return ok
 
 
