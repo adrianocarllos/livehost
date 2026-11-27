@@ -6,6 +6,10 @@ Sem histórico, sem banco de dados, sem agentes, sem dependências: um único ar
 
 🇺🇸 [Read in English](README.md)
 
+![Painel do LiveHost: relógios de CPU, memória, internet e latência acima de uma tabela com a RAM e a CPU de cada aplicação](docs/screenshot.png)
+
+<sub>Imagem com dados de exemplo.</sub>
+
 ## O que mostra
 
 - **4 relógios ao vivo** com ponteiro mecânico: CPU, RAM, tráfego de internet (↓/↑) e latência do *seu navegador* até o servidor.

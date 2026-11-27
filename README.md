@@ -6,16 +6,9 @@ No history, no database, no agents, no dependencies — a single Python file tha
 
 🇧🇷 [Leia em português](README.pt-BR.md)
 
-```
- CPU 7.8 %      Memory 43 %      Network 52 kbps      Latency 31 ms
- ───────────────────────────────────────────────────────────────────
- Application            RAM        % RAM    CPU
- tomcat     (Java)      1.04 GB    13.4 %   0.5 %
- my-api     (Java)      775 MB      9.8 %   0.2 %
- mysql      (DB)        601 MB      7.6 %   3.0 %
- postgresql (DB)        158 MB      2.0 %   0.2 %
- System                 213 MB      2.7 %   0.4 %
-```
+![LiveHost dashboard: gauges for CPU, memory, network and latency above a table of applications with their RAM and CPU use](docs/screenshot.png)
+
+<sub>Screenshot with sample data.</sub>
 
 ## Features
 
