@@ -115,9 +115,33 @@ if [ "$UPDATE" = 0 ]; then
     case "$LIVEHOST_MODE" in 1|domain) MODE=domain ;; 2|ip|direct) MODE=direct ;; 3|local|proxy) MODE=local ;; *) die "Unknown option: $LIVEHOST_MODE" ;; esac
 
     if [ "$MODE" = domain ]; then
-        ask LIVEHOST_DOMAIN "Domain (create a DNS A record pointing to this server first)" ""
-        [ -n "$LIVEHOST_DOMAIN" ] || die "A domain is required for option 1."
-        [[ "$LIVEHOST_DOMAIN" =~ ^[A-Za-z0-9.-]+$ ]] || die "Invalid domain: $LIVEHOST_DOMAIN"
+        # Check the DNS before touching nginx: a typo here would leave the domain without HTTPS
+        # (and nginx would answer it with another site of this server).
+        while :; do
+            ask LIVEHOST_DOMAIN "Domain (create a DNS A record pointing to this server first)" ""
+            LIVEHOST_DOMAIN=$(printf '%s' "$LIVEHOST_DOMAIN" | tr 'A-Z' 'a-z' | sed 's|^https\?://||; s|/.*$||')
+            [ -n "$LIVEHOST_DOMAIN" ] || die "A domain is required for option 1."
+            [[ "$LIVEHOST_DOMAIN" =~ ^[a-z0-9.-]+\.[a-z]{2,}$ ]] || die "Invalid domain: $LIVEHOST_DOMAIN"
+            RESOLVED=$( (getent ahostsv4 "$LIVEHOST_DOMAIN" 2>/dev/null || true) | awk '{print $1}' | sort -u | tr '\n' ' ')
+            if [ -z "$RESOLVED" ]; then
+                warn "$LIVEHOST_DOMAIN does not exist in DNS yet (typo? record not created/propagated?)."
+                [ "$INTERACTIVE" = 1 ] || die "Create the DNS A record for $LIVEHOST_DOMAIN and run again."
+                LIVEHOST_DOMAIN=""; continue
+            fi
+            LOCAL_IPS=" $(hostname -I 2>/dev/null) "
+            HERE=0; for ip in $RESOLVED; do case "$LOCAL_IPS" in *" $ip "*) HERE=1 ;; esac; done
+            if [ "$HERE" = 0 ]; then
+                warn "$LIVEHOST_DOMAIN points to ${RESOLVED% }, which is not an address of this server (${LOCAL_IPS# })."
+                warn "That is fine behind NAT or a cloud load balancer; otherwise fix the DNS record first."
+                if ! yesno "Continue with $LIVEHOST_DOMAIN anyway?" n; then
+                    [ "$INTERACTIVE" = 1 ] || die "DNS of $LIVEHOST_DOMAIN does not point to this server."
+                    LIVEHOST_DOMAIN=""; continue
+                fi
+            else
+                ok "DNS ok: $LIVEHOST_DOMAIN -> ${RESOLVED% }"
+            fi
+            break
+        done
         ask LIVEHOST_EMAIL "E-mail for Let's Encrypt expiry notices (optional)" ""
         BIND=127.0.0.1
     elif [ "$MODE" = direct ]; then
@@ -187,6 +211,8 @@ install -m 0644 "$SRC/systemd/livehost.service" "$UNIT"
 printf '%s\n' "$REPO" > "$PREFIX/REPO"
 
 if [ "$UPDATE" = 0 ]; then
+    # reconfiguring: remember the nginx site the previous run created, to clean it up below
+    OLD_SITE=$(grep -E '^LIVEHOST_NGINX_SITE=' "$CONF" 2>/dev/null | cut -d= -f2 || true)
     umask 077
     cat > "$CONF" <<EOF
 # LiveHost settings. After editing:  sudo systemctl restart livehost
@@ -212,6 +238,15 @@ systemctl enable --now livehost >/dev/null 2>&1
 sleep 1
 systemctl is-active --quiet livehost || { journalctl -u livehost -n 20 --no-pager >&2; die "LiveHost did not start (see log above)."; }
 ok "Service livehost running on $LIVEHOST_BIND:$LIVEHOST_PORT"
+
+# reconfigured to another domain or mode: remove the nginx site LiveHost created before
+if [ "$UPDATE" = 0 ] && [ -n "${OLD_SITE:-}" ] && [ -f "$OLD_SITE" ] && [[ "$(basename "$OLD_SITE")" == livehost-* ]] \
+   && [ "$OLD_SITE" != "/etc/nginx/sites-available/livehost-${LIVEHOST_DOMAIN:-}" ] \
+   && [ "$OLD_SITE" != "/etc/nginx/conf.d/livehost-${LIVEHOST_DOMAIN:-}.conf" ]; then
+    rm -f "$OLD_SITE" "/etc/nginx/sites-enabled/$(basename "$OLD_SITE")"
+    nginx -t >/dev/null 2>&1 && systemctl reload nginx
+    ok "Removed the previous nginx site $(basename "$OLD_SITE")"
+fi
 
 # ------------------------------------------------------------------ nginx + HTTPS (option 1)
 if [ "$UPDATE" = 0 ] && [ "$MODE" = domain ]; then
@@ -243,6 +278,7 @@ if [ "$UPDATE" = 0 ] && [ "$MODE" = domain ]; then
             URL="https://$LIVEHOST_DOMAIN"
         else
             warn "Certificate failed (is the DNS pointing here and port 80 open?). Details: /tmp/livehost-certbot.log"
+            warn "Until it works, https://$LIVEHOST_DOMAIN may show another site of this server."
             warn "Fix it and run:  sudo certbot --nginx -d $LIVEHOST_DOMAIN --redirect"
             URL="http://$LIVEHOST_DOMAIN"
         fi

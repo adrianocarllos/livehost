@@ -35,7 +35,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 
 BIND = os.environ.get("LIVEHOST_BIND", "127.0.0.1")
 PORT = int(os.environ.get("LIVEHOST_PORT", "8097"))
