@@ -35,7 +35,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.0.2"
+VERSION = "1.0.3"
 
 BIND = os.environ.get("LIVEHOST_BIND", "127.0.0.1")
 PORT = int(os.environ.get("LIVEHOST_PORT", "8097"))
@@ -521,6 +521,9 @@ class Handler(BaseHTTPRequestHandler):
         if ext in CONTENT_TYPES and os.path.isfile(file):
             with open(file, "rb") as f:
                 return self.send(200, f.read(), CONTENT_TYPES[ext])
+        if "text/html" in self.headers.get("Accept", ""):
+            # a browser opened an unknown page (old bookmark, autocomplete...): go to the dashboard
+            return self.send(302, extra={"Location": "./"})
         return self.send(404, b"not found")
 
     def stream(self):
