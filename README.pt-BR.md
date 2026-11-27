@@ -61,6 +61,21 @@ sudo livehost update      # versão mais nova, mantendo as configurações
 sudo livehost uninstall   # remover (pergunta antes de mexer no nginx)
 ```
 
+## Trocar ou recuperar a senha
+
+Esqueceu a senha ou quer trocar? No servidor, rode:
+
+```bash
+sudo livehost passwd
+```
+
+Ele pergunta o usuário (Enter mantém o atual) e a senha nova duas vezes, e reinicia o LiveHost. A senha antiga para de valer na hora, sem reinstalar nada.
+
+Depois de trocar:
+
+- **Feche as abas antigas do LiveHost** ou abra a página numa janela anônima. O navegador continua mandando a senha antiga até as abas serem fechadas.
+- **A senha certa está sendo recusada?** Rode `sudo livehost logs` e procure linhas `login failed`. Depois de 10 senhas erradas *diferentes* vindas do mesmo IP, esse IP fica bloqueado por 5 minutos. `sudo livehost restart` libera o bloqueio na hora.
+
 ## Como funciona a comunicação
 
 ```mermaid

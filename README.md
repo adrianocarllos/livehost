@@ -83,6 +83,21 @@ sudo livehost update      # latest version, keeps settings
 sudo livehost uninstall   # remove (asks before touching nginx)
 ```
 
+## Change or reset the password
+
+Forgot the password, or want a new one? On the server run:
+
+```bash
+sudo livehost passwd
+```
+
+It asks for the user (Enter keeps the current one) and the new password twice, then restarts LiveHost. The old password stops working immediately; no reinstall needed.
+
+After changing it:
+
+- **Close the old LiveHost tabs**, or open the page in a private window. Browsers keep sending the old password until they are closed.
+- **Login refused even with the right password?** Run `sudo livehost logs` and look for `login failed` lines. After 10 *different* wrong passwords from the same IP, that IP is locked for 5 minutes. `sudo livehost restart` clears the lock right away.
+
 ## How it works
 
 ```mermaid
