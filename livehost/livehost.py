@@ -1,0 +1,593 @@
+#!/usr/bin/env python3
+"""
+LiveHost - real-time server monitor (CPU, RAM, network, latency and per-app memory).
+
+No history, no database, no dependencies: only the Python 3 standard library.
+It reads /proc once per second *while someone has the page open* and pushes the
+numbers to the browser with Server-Sent Events (SSE).
+
+Configuration comes from environment variables (systemd loads /etc/livehost/livehost.conf):
+
+  LIVEHOST_BIND        address to listen on              (default 127.0.0.1)
+  LIVEHOST_PORT        TCP port                          (default 8097)
+  LIVEHOST_IFACE       network interface for the gauge   (default: interface of the default route)
+  LIVEHOST_USER        login user  (empty = no login, only safe behind a reverse proxy with its own auth)
+  LIVEHOST_PASSWORD_HASH   pbkdf2_sha256:<iterations>:<salt hex>:<hash hex>  (create with --hash-password)
+  LIVEHOST_APPS_FILE   optional file with friendly names (default /etc/livehost/apps.conf)
+  LIVEHOST_TITLE       title shown on the page           (default: server hostname)
+  LIVEHOST_MAX_CLIENTS simultaneous live connections     (default 20)
+
+Usage:
+  python3 livehost.py                 run the server
+  python3 livehost.py --hash-password generate a password hash (reads the password from stdin/tty)
+  python3 livehost.py --version
+"""
+import base64
+import getpass
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import socket
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+VERSION = "1.0.0"
+
+BIND = os.environ.get("LIVEHOST_BIND", "127.0.0.1")
+PORT = int(os.environ.get("LIVEHOST_PORT", "8097"))
+USER = os.environ.get("LIVEHOST_USER", "").strip()
+PASSWORD_HASH = os.environ.get("LIVEHOST_PASSWORD_HASH", "").strip()
+APPS_FILE = os.environ.get("LIVEHOST_APPS_FILE", "/etc/livehost/apps.conf")
+TITLE = os.environ.get("LIVEHOST_TITLE", "").strip() or socket.gethostname()
+MAX_CLIENTS = int(os.environ.get("LIVEHOST_MAX_CLIENTS", "20"))
+WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
+INTERVAL = 1.0
+CLK_TCK = os.sysconf("SC_CLK_TCK")
+PAGE_SIZE_KB = os.sysconf("SC_PAGE_SIZE") // 1024
+NCPU = os.cpu_count() or 1
+PBKDF2_ITERATIONS = 240000
+
+
+# ---------------------------------------------------------------- passwords
+
+def hash_password(password, iterations=PBKDF2_ITERATIONS):
+    salt = secrets.token_bytes(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, iterations)
+    return f"pbkdf2_sha256:{iterations}:{salt.hex()}:{dk.hex()}"
+
+
+def verify_password(password, stored):
+    try:
+        algo, iterations, salt, expected = stored.split(":")
+        if algo != "pbkdf2_sha256":
+            return False
+        dk = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), int(iterations))
+        return hmac.compare_digest(dk.hex(), expected)
+    except (ValueError, TypeError):
+        return False
+
+
+# ---------------------------------------------------------------- /proc readers
+
+def read(path):
+    with open(path, "rb") as f:
+        return f.read().decode("utf-8", "replace")
+
+
+def default_iface():
+    """Interface of the default route (e.g. eth0, ens3)."""
+    try:
+        for line in read("/proc/net/route").splitlines()[1:]:
+            parts = line.split()
+            if len(parts) > 2 and parts[1] == "00000000":
+                return parts[0]
+    except OSError:
+        pass
+    return "eth0"
+
+
+IFACE = os.environ.get("LIVEHOST_IFACE", "").strip() or default_iface()
+
+
+def cpu_times():
+    v = [int(x) for x in read("/proc/stat").split("\n", 1)[0].split()[1:]]
+    idle = v[3] + (v[4] if len(v) > 4 else 0)
+    return sum(v), idle
+
+
+def memory():
+    info = {}
+    for line in read("/proc/meminfo").splitlines():
+        if ":" in line:
+            k, v = line.split(":", 1)
+            info[k] = int(v.split()[0])
+    total = info["MemTotal"]
+    available = info.get("MemAvailable", info.get("MemFree", 0))
+    return total, total - available
+
+
+def net_bytes(iface):
+    for line in read("/proc/net/dev").splitlines():
+        if line.strip().startswith(iface + ":"):
+            c = line.split(":", 1)[1].split()
+            return int(c[0]), int(c[8])
+    return 0, 0
+
+
+def process_unit(pid):
+    """systemd unit (or docker container scope) that owns the process, from /proc/<pid>/cgroup.
+    Works with cgroup v2 ('0::/system.slice/x.service') and v1 ('1:name=systemd:/system.slice/x.service')."""
+    try:
+        lines = read(f"/proc/{pid}/cgroup").strip().splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        path = line.split(":", 2)[-1]
+        for part in reversed(path.split("/")):
+            if part.startswith("docker-") and part.endswith(".scope"):
+                return "docker:" + part[7:-6]
+            if part.endswith(".service"):
+                return part
+            if part.endswith(".scope") and part.startswith("session-"):
+                return "__user__"
+    return "__system__"
+
+
+def process_memory_kb(pid):
+    """PSS: shared pages are split between the processes that share them, so nothing is counted twice."""
+    try:
+        for line in read(f"/proc/{pid}/smaps_rollup").splitlines():
+            if line.startswith("Pss:"):
+                return int(line.split()[1])
+    except (OSError, ValueError):
+        pass
+    try:  # older kernels: RSS
+        return int(read(f"/proc/{pid}/statm").split()[1]) * PAGE_SIZE_KB
+    except (OSError, ValueError, IndexError):
+        return 0
+
+
+def process_stat(pid):
+    """(comm, utime+stime ticks)"""
+    try:
+        s = read(f"/proc/{pid}/stat")
+        comm = s[s.find("(") + 1:s.rfind(")")]
+        fields = s[s.rfind(")") + 2:].split()
+        return comm, int(fields[11]) + int(fields[12])
+    except (OSError, ValueError, IndexError):
+        return None, None
+
+
+# ---------------------------------------------------------------- app naming
+
+KIND_BY_COMM = [
+    (("java",), "java"),
+    (("node", "next-server", "bun", "deno", "pm2"), "node"),
+    (("python", "python3", "gunicorn", "uvicorn", "celery"), "python"),
+    (("php-fpm", "php"), "php"),
+    (("ruby", "puma", "unicorn"), "ruby"),
+    (("dotnet",), "dotnet"),
+    (("postgres", "mysqld", "mariadbd", "mongod", "redis-server", "valkey-server", "memcached",
+      "clickhouse-serv", "influxd"), "db"),
+    (("nginx", "apache2", "httpd", "caddy", "traefik", "haproxy", "envoy"), "web"),
+    (("dockerd", "containerd", "containerd-shim", "containerd-shim-runc-v2", "podman"), "infra"),
+]
+
+
+def kind_for(comms):
+    for comm in comms:
+        c = comm.lower()
+        for names, kind in KIND_BY_COMM:
+            if any(c == n or c.startswith(n) for n in names):
+                return kind
+    return "app"
+
+
+def load_overrides():
+    """apps.conf:  <unit or container name> = Friendly name | description"""
+    overrides = {}
+    try:
+        for raw in read(APPS_FILE).splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = (x.strip() for x in line.split("=", 1))
+            name, _, desc = value.partition("|")
+            overrides[key] = (name.strip(), desc.strip())
+    except OSError:
+        pass
+    return overrides
+
+
+# Operating-system services are folded into a single "System" row so the table shows *your* apps.
+OS_SERVICES = {
+    "ssh", "sshd", "cron", "crond", "atd", "dbus", "dbus-broker", "polkit", "rsyslog", "syslog",
+    "ModemManager", "NetworkManager", "udisks2", "multipathd", "fwupd", "unattended-upgrades",
+    "snapd", "irqbalance", "qemu-guest-agent", "open-vm-tools", "vmtoolsd", "cloud-init",
+    "networkd-dispatcher", "packagekit", "accounts-daemon", "chrony", "chronyd", "ntp", "ntpd",
+    "lxcfs", "iscsid", "auditd", "firewalld", "ufw", "thermald", "upower", "rtkit-daemon",
+    "avahi-daemon", "cups", "bluetooth", "wpa_supplicant", "smartd", "lvm2-lvmpolld",
+    "postfix", "exim4", "tuned", "rngd", "haveged", "acpid", "mdmonitor", "do-agent",
+    "droplet-agent", "google-guest-agent", "amazon-ssm-agent", "walinuxagent", "hv-kvp-daemon",
+}
+OS_PREFIXES = ("systemd-", "getty@", "serial-getty@", "user@", "user-runtime-dir@", "lvm2-", "snap.")
+
+
+def is_os_service(short):
+    return short in OS_SERVICES or short.startswith(OS_PREFIXES)
+
+
+class Names:
+    """Friendly names for units/containers, refreshed every minute."""
+
+    GROUP_UNITS = {"docker.service": "docker", "containerd.service": "docker"}
+
+    def __init__(self):
+        self.cache = {}
+        self.overrides = {}
+        self.loaded = 0
+
+    def refresh(self):
+        if time.monotonic() - self.loaded > 60:
+            self.cache.clear()
+            self.overrides = load_overrides()
+            self.loaded = time.monotonic()
+
+    def unit_description(self, unit):
+        for base in ("/etc/systemd/system", "/run/systemd/system", "/lib/systemd/system", "/usr/lib/systemd/system"):
+            candidates = [unit]
+            if "@" in unit:  # template instance: foo@bar.service -> foo@.service
+                candidates.append(unit.split("@")[0] + "@.service")
+            for c in candidates:
+                try:
+                    for line in read(os.path.join(base, c)).splitlines():
+                        if line.strip().startswith("Description="):
+                            desc = line.split("=", 1)[1].strip()
+                            if "@" in unit:  # fill the template instance: "Cluster %i" -> "Cluster 16-main"
+                                instance = unit.split("@", 1)[1].rsplit(".", 1)[0]
+                                desc = desc.replace("%i", instance).replace("%I", instance)
+                            return desc
+                except OSError:
+                    continue
+        return ""
+
+    def container_name(self, cid):
+        try:
+            cfg = json.loads(read(f"/var/lib/docker/containers/{cid}/config.v2.json"))
+            return cfg.get("Name", "").lstrip("/") or cid[:12], cfg.get("Config", {}).get("Image", "")
+        except (OSError, ValueError):
+            return cid[:12], ""
+
+    def lookup(self, key):
+        """-> (group key, name, description)"""
+        if key in self.cache:
+            return self.cache[key]
+        if key.endswith(".service") and key not in self.overrides and is_os_service(key[:-8]):
+            key_os = True
+        else:
+            key_os = False
+        if key == "__system__" or key_os:
+            result = ("__system__", "System", "Linux services: systemd, ssh, cron, logs…")
+        elif key == "__user__":
+            result = ("__user__", "User sessions", "logged-in shells and their commands")
+        elif key.startswith("docker:"):
+            name, image = self.container_name(key[7:])
+            result = (key, name, ("container · " + image) if image else "container")
+        else:
+            group = self.GROUP_UNITS.get(key, key)
+            if group == "docker":
+                result = ("docker", "Docker", "dockerd + containerd")
+            else:
+                short = key[:-8] if key.endswith(".service") else key
+                result = (key, short, self.unit_description(key))
+        gkey, name, desc = result
+        for k in (key, gkey, name):
+            if k in self.overrides:
+                oname, odesc = self.overrides[k]
+                name, desc = oname or name, odesc or desc
+                break
+        result = (gkey, name, desc)
+        self.cache[key] = result
+        return result
+
+
+# ---------------------------------------------------------------- collector
+
+class Collector:
+    def __init__(self):
+        self.cond = threading.Condition()
+        self.snapshot = None
+        self.seq = 0
+        self.clients = 0
+        self.names = Names()
+        self._reset()
+
+    def _reset(self):
+        self._cpu_prev = cpu_times()
+        self._net_prev = net_bytes(IFACE)
+        self._ticks_prev = {}
+        self._t_prev = time.monotonic()
+
+    def collect(self):
+        now = time.monotonic()
+        dt = max(now - self._t_prev, 0.001)
+        self._t_prev = now
+        self.names.refresh()
+
+        total, idle = cpu_times()
+        total0, idle0 = self._cpu_prev
+        self._cpu_prev = (total, idle)
+        cpu = max(0.0, min(100.0, 100.0 * (1 - (idle - idle0) / max(total - total0, 1))))
+
+        mem_total_kb, mem_used_kb = memory()
+
+        rx, tx = net_bytes(IFACE)
+        rx0, tx0 = self._net_prev
+        self._net_prev = (rx, tx)
+
+        groups = {}
+        ticks_now = {}
+        for entry in os.listdir("/proc"):
+            if not entry.isdigit():
+                continue
+            pid = int(entry)
+            unit = process_unit(pid)
+            if unit is None:
+                continue
+            kb = process_memory_kb(pid)
+            comm, ticks = process_stat(pid)
+            if kb == 0:
+                continue  # kernel threads
+            gkey, name, desc = self.names.lookup(unit)
+            g = groups.setdefault(gkey, {"name": name, "desc": desc, "kb": 0, "ticks": 0, "procs": 0, "comms": []})
+            g["kb"] += kb
+            g["procs"] += 1
+            if comm and len(g["comms"]) < 8:
+                g["comms"].append(comm)
+            if ticks is not None:
+                ticks_now[pid] = ticks
+                before = self._ticks_prev.get(pid)
+                if before is not None:
+                    g["ticks"] += max(0, ticks - before)
+        self._ticks_prev = ticks_now
+
+        apps = []
+        for gkey, g in groups.items():
+            if gkey == "__system__":
+                kind = "sys"
+            elif gkey == "__user__":
+                kind = "user"
+            elif gkey.startswith("docker:"):
+                kind = "container"
+            else:
+                kind = kind_for(g["comms"])
+            apps.append({
+                "name": g["name"],
+                "desc": g["desc"],
+                "kind": kind,
+                "mem_mb": round(g["kb"] / 1024, 1),
+                "cpu": round(min(100.0, 100.0 * g["ticks"] / CLK_TCK / dt / NCPU), 1),
+                "procs": g["procs"],
+            })
+        apps.sort(key=lambda a: a["mem_mb"], reverse=True)
+
+        try:
+            uptime = int(float(read("/proc/uptime").split()[0]))
+        except (OSError, ValueError):
+            uptime = 0
+
+        return {
+            "t": int(time.time() * 1000),
+            "title": TITLE,
+            "version": VERSION,
+            "cpu": round(cpu, 1),
+            "ncpu": NCPU,
+            "load": [float(x) for x in read("/proc/loadavg").split()[:3]],
+            "mem_total_mb": round(mem_total_kb / 1024),
+            "mem_used_mb": round(mem_used_kb / 1024),
+            "iface": IFACE,
+            "rx_mbps": round(max(0, rx - rx0) * 8 / dt / 1e6, 3),
+            "tx_mbps": round(max(0, tx - tx0) * 8 / dt / 1e6, 3),
+            "uptime_s": uptime,
+            "apps": apps,
+        }
+
+    def loop(self):
+        while True:
+            # Nobody watching -> sleep. LiveHost costs nothing while the page is closed.
+            with self.cond:
+                idle = self.clients == 0
+                if idle:
+                    self.cond.wait_for(lambda: self.clients > 0)
+            if idle:
+                self._reset()
+                time.sleep(0.5)
+            start = time.monotonic()
+            try:
+                data = json.dumps(self.collect(), ensure_ascii=False)
+                with self.cond:
+                    self.snapshot = data
+                    self.seq += 1
+                    self.cond.notify_all()
+            except Exception as exc:  # never let one bad read kill the collector
+                print("collect error:", exc, file=sys.stderr, flush=True)
+            time.sleep(max(0.05, INTERVAL - (time.monotonic() - start)))
+
+
+collector = Collector()
+
+
+# ---------------------------------------------------------------- HTTP
+
+CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+                 ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
+                 ".ico": "image/x-icon"}
+
+
+class Auth:
+    """HTTP Basic auth with PBKDF2 hashes, a small cache of good headers and a per-IP lockout."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.good = {}      # sha256(header) -> expiry
+        self.failures = {}  # ip -> (count, first failure time)
+
+    def enabled(self):
+        return bool(USER and PASSWORD_HASH)
+
+    def check(self, header, ip):
+        if not self.enabled():
+            return True
+        now = time.monotonic()
+        with self.lock:
+            count, first = self.failures.get(ip, (0, now))
+            if count >= 10 and now - first < 300:
+                return False  # 10 wrong passwords -> 5 minutes locked
+            if not header or not header.startswith("Basic "):
+                return False
+            key = hashlib.sha256(header.encode()).hexdigest()
+            if self.good.get(key, 0) > now:
+                return True
+        try:
+            user, _, password = base64.b64decode(header[6:]).decode("utf-8").partition(":")
+        except (ValueError, UnicodeDecodeError):
+            user, password = "", ""
+        ok = hmac.compare_digest(user, USER) and verify_password(password, PASSWORD_HASH)
+        with self.lock:
+            if ok:
+                self.good[key] = now + 600
+                self.failures.pop(ip, None)
+            else:
+                count, first = self.failures.get(ip, (0, now))
+                if now - first > 300:
+                    count, first = 0, now
+                self.failures[ip] = (count + 1, first)
+        return ok
+
+
+auth = Auth()
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server_version = "LiveHost"
+    sys_version = ""
+
+    def log_message(self, *args):
+        pass
+
+    def client_ip(self):
+        # Behind a local reverse proxy, trust X-Real-IP for the lockout counter.
+        if self.client_address[0] in ("127.0.0.1", "::1"):
+            return self.headers.get("X-Real-IP", self.client_address[0])
+        return self.client_address[0]
+
+    def send(self, code, body=b"", ctype="text/plain; charset=utf-8", extra=None):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if body and self.command != "HEAD":
+            self.wfile.write(body)
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        if not auth.check(self.headers.get("Authorization"), self.client_ip()):
+            return self.send(401, b"login required", extra={"WWW-Authenticate": 'Basic realm="LiveHost", charset="UTF-8"'})
+        path = self.path.split("?", 1)[0]
+        if path == "/ping":
+            return self.send(204)
+        if path == "/stream":
+            return self.stream()
+        if path == "/healthz":
+            return self.send(200, b"ok")
+        if path == "/":
+            path = "/index.html"
+        name = os.path.basename(path)
+        file = os.path.join(WEB_DIR, name)
+        ext = os.path.splitext(name)[1]
+        if ext in CONTENT_TYPES and os.path.isfile(file):
+            with open(file, "rb") as f:
+                return self.send(200, f.read(), CONTENT_TYPES[ext])
+        return self.send(404, b"not found")
+
+    def stream(self):
+        with collector.cond:
+            if collector.clients >= MAX_CLIENTS:
+                return self.send(503, b"too many viewers")
+            collector.clients += 1
+            seen = collector.seq
+            collector.cond.notify_all()
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Accel-Buffering", "no")  # nginx: don't buffer the stream
+            self.end_headers()
+            self.wfile.write(b"retry: 3000\n\n")
+            while True:
+                with collector.cond:
+                    collector.cond.wait_for(lambda: collector.seq != seen, timeout=15)
+                    data = None
+                    if collector.seq != seen:
+                        seen, data = collector.seq, collector.snapshot
+                self.wfile.write((b"data: " + data.encode() + b"\n\n") if data else b": keep-alive\n\n")
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+        finally:
+            with collector.cond:
+                collector.clients -= 1
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(self, addr, handler):
+        if ":" in addr[0]:
+            self.address_family = socket.AF_INET6
+        super().__init__(addr, handler)
+
+
+def main():
+    if "--version" in sys.argv:
+        print("LiveHost", VERSION)
+        return
+    if "--hash-password" in sys.argv:
+        if sys.stdin.isatty():
+            pw = getpass.getpass("Password: ")
+            if pw != getpass.getpass("Repeat password: "):
+                sys.exit("Passwords do not match.")
+        else:
+            pw = sys.stdin.readline().rstrip("\n")
+        if len(pw) < 8:
+            sys.exit("Use at least 8 characters.")
+        print(hash_password(pw))
+        return
+    if not os.path.isdir("/proc/self"):
+        sys.exit("LiveHost needs Linux (/proc).")
+    if not auth.enabled() and BIND not in ("127.0.0.1", "::1", "localhost"):
+        print("WARNING: no login configured and listening on a public address. "
+              "Anyone who can reach this port can see your server metrics.", file=sys.stderr, flush=True)
+    threading.Thread(target=collector.loop, daemon=True).start()
+    server = Server((BIND, PORT), Handler)
+    print(f"LiveHost {VERSION} listening on http://{BIND}:{PORT} (interface {IFACE}, "
+          f"login {'on' if auth.enabled() else 'off'})", flush=True)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>LiveHost</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='none' stroke='%23a78bfa' stroke-width='3' stroke-dasharray='66 22' transform='rotate(135 16 16)'/%3E%3Cline x1='16' y1='16' x2='24' y2='9' stroke='%23f4f4f5' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+    :root {
+        --bg: #0a0a0b;
+        --panel: #111113;
+        --line: #1f1f23;
+        --text: #f4f4f5;
+        --muted: #8b8b94;
+        --dim: #2c2c31;
+        --accent: #a78bfa;
+        --warn: #fbbf24;
+        --crit: #f87171;
+        --ok: #34d399;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { background: var(--bg); color: var(--text); font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    body { min-height: 100vh; }
+    .wrap { max-width: 1280px; margin: 0 auto; padding: 28px 24px 40px; }
+
+    header { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 8px; flex-wrap: wrap; }
+    header h1 { font-size: 1.05rem; font-weight: 600; letter-spacing: 0.2px; }
+    header h1 span { color: var(--muted); font-weight: 500; }
+    .status { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; color: var(--muted); }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--crit); flex: none; }
+    .dot.on { background: var(--ok); animation: pulse 2s infinite; }
+    @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(52,211,153,0.5); } 70% { box-shadow: 0 0 0 8px rgba(52,211,153,0); } 100% { box-shadow: 0 0 0 0 rgba(52,211,153,0); } }
+
+    .dials { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0 28px; }
+    .dial { display: flex; flex-direction: column; align-items: center; }
+    .dial svg { width: 100%; max-width: 270px; height: auto; display: block; overflow: visible; }
+    .dial .v { font-size: 46px; font-weight: 600; fill: var(--text); letter-spacing: -1.5px; font-variant-numeric: tabular-nums; }
+    .dial .u { font-size: 17px; font-weight: 500; fill: var(--muted); }
+    .dial .l { font-size: 13px; font-weight: 500; fill: var(--muted); }
+    .dial .sub { margin-top: -4px; font-size: 0.78rem; color: var(--muted); text-align: center; min-height: 1.2em; font-variant-numeric: tabular-nums; }
+
+    .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
+    .panel-h { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
+    .panel-h h2 { font-size: 0.95rem; font-weight: 600; }
+    .panel-h p { font-size: 0.78rem; color: var(--muted); }
+    .table { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    th { text-align: left; font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); padding: 8px 10px; border-bottom: 1px solid var(--line); }
+    td { padding: 11px 10px; border-bottom: 1px solid var(--line); font-size: 0.88rem; vertical-align: middle; }
+    tbody tr:last-child td { border-bottom: none; }
+    .num { text-align: right; white-space: nowrap; }
+    .app { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .tag { flex: none; font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; padding: 3px 6px; border-radius: 5px; background: var(--dim); color: var(--muted); width: 52px; text-align: center; }
+    .tag.java { background: rgba(251,146,60,0.14); color: #fb923c; }
+    .tag.db { background: rgba(96,165,250,0.14); color: #60a5fa; }
+    .tag.node { background: rgba(52,211,153,0.14); color: #34d399; }
+    .tag.python { background: rgba(250,204,21,0.14); color: #facc15; }
+    .tag.php { background: rgba(129,140,248,0.16); color: #818cf8; }
+    .tag.ruby { background: rgba(248,113,113,0.14); color: #f87171; }
+    .tag.dotnet { background: rgba(192,132,252,0.14); color: #c084fc; }
+    .tag.web { background: rgba(244,114,182,0.14); color: #f472b6; }
+    .tag.container { background: rgba(34,211,238,0.14); color: #22d3ee; }
+    .tag.app { background: rgba(167,139,250,0.14); color: #a78bfa; }
+    .nome { font-weight: 600; }
+    .desc { font-size: 0.75rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 360px; }
+    .ram { display: flex; align-items: center; gap: 10px; justify-content: flex-end; }
+    .bar { width: 160px; height: 4px; background: var(--dim); border-radius: 2px; overflow: hidden; }
+    .bar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; transition: width 0.6s ease; }
+    .mem { min-width: 78px; text-align: right; font-weight: 600; }
+    .muted { color: var(--muted); }
+    tfoot td { font-weight: 600; color: var(--muted); border-top: 1px solid var(--line); border-bottom: none; }
+    footer { margin-top: 18px; font-size: 0.72rem; color: var(--muted); text-align: center; }
+    footer a { color: var(--muted); }
+
+    @media (max-width: 980px) {
+        .dials { grid-template-columns: repeat(2, 1fr); row-gap: 20px; }
+        .bar { width: 70px; }
+        .col-proc { display: none; }
+        .desc { max-width: 220px; }
+    }
+    @media (max-width: 600px) {
+        .wrap { padding: 18px 12px 28px; }
+        .col-pct, .bar { display: none; }
+        .desc { max-width: 170px; }
+        td, th { padding-left: 6px; padding-right: 6px; }
+    }
+</style>
+</head>
+<body>
+<div class="wrap">
+    <header>
+        <h1>LiveHost <span id="title"></span></h1>
+        <div class="status"><span class="dot" id="dot"></span><span id="status-txt"></span><span id="uptime"></span></div>
+    </header>
+
+    <section class="dials">
+        <div class="dial" id="d-cpu"></div>
+        <div class="dial" id="d-ram"></div>
+        <div class="dial" id="d-net"></div>
+        <div class="dial" id="d-lat"></div>
+    </section>
+
+    <section class="panel">
+        <div class="panel-h">
+            <h2 data-i18n="apps"></h2>
+            <p data-i18n="appsHint"></p>
+        </div>
+        <div class="table"><table>
+            <thead>
+                <tr>
+                    <th data-i18n="app"></th>
+                    <th class="num">RAM</th>
+                    <th class="num col-pct" data-i18n="ramPct"></th>
+                    <th class="num">CPU</th>
+                    <th class="num col-proc" data-i18n="procs"></th>
+                </tr>
+            </thead>
+            <tbody id="apps"><tr><td colspan="5" class="muted" data-i18n="waiting"></td></tr></tbody>
+            <tfoot><tr><td data-i18n="total"></td><td class="num" id="tot-mem"></td><td class="num col-pct" id="tot-pct"></td><td class="num" id="tot-cpu"></td><td class="num col-proc" id="tot-proc"></td></tr></tfoot>
+        </table></div>
+    </section>
+    <footer><a href="https://github.com/adrianocarllos/livehost" target="_blank" rel="noopener">LiveHost</a> <span id="version"></span></footer>
+</div>
+
+<script>
+(function () {
+    'use strict';
+
+    /* ---------- i18n ---------- */
+    const STR = {
+        en: {
+            connecting: 'connecting…', live: 'live', reconnecting: 'reconnecting…', up: 'up',
+            cpu: 'CPU', ram: 'Memory', net: 'Network', lat: 'Latency',
+            cores: 'cores', load: 'load', of: 'of', scale: 'scale',
+            latHint: 'from your browser to the server', noReply: 'no reply',
+            apps: 'Applications', appsHint: 'Real memory per app (shared memory split, never counted twice) · CPU as % of the whole machine',
+            app: 'Application', ramPct: '% RAM', procs: 'Proc.', waiting: 'Waiting for data…', total: 'All applications',
+            kinds: { sys: 'OS', user: 'User', container: 'Docker', app: 'App', infra: 'Infra' }
+        },
+        pt: {
+            connecting: 'conectando…', live: 'ao vivo', reconnecting: 'reconectando…', up: 'ligado há',
+            cpu: 'CPU', ram: 'Memória RAM', net: 'Internet', lat: 'Latência',
+            cores: 'núcleos', load: 'carga', of: 'de', scale: 'escala',
+            latHint: 'do seu navegador até o servidor', noReply: 'sem resposta',
+            apps: 'Aplicações', appsHint: 'RAM real de cada aplicação (memória compartilhada dividida, sem contar em dobro) · CPU em % da máquina toda',
+            app: 'Aplicação', ramPct: '% RAM', procs: 'Proc.', waiting: 'Aguardando dados…', total: 'Total das aplicações',
+            kinds: { sys: 'SO', user: 'Usuário', container: 'Docker', app: 'App', infra: 'Infra' }
+        }
+    };
+    const LANG = (navigator.language || 'en').toLowerCase().startsWith('pt') ? 'pt' : 'en';
+    const T = STR[LANG];
+    const LOCALE = LANG === 'pt' ? 'pt-BR' : undefined;
+    document.documentElement.lang = LANG === 'pt' ? 'pt-BR' : 'en';
+    document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = T[el.dataset.i18n]; });
+    const KIND_LABEL = { java: 'Java', node: 'Node', python: 'Python', php: 'PHP', ruby: 'Ruby', dotnet: '.NET', db: 'DB', web: 'Web' };
+
+    const NS = 'http://www.w3.org/2000/svg';
+    const COLOR = { accent: '#a78bfa', warn: '#fbbf24', crit: '#f87171', dim: '#2c2c31', needle: '#f4f4f5' };
+    const fmt = (v, d) => v.toLocaleString(LOCALE, { minimumFractionDigits: d, maximumFractionDigits: d });
+
+    /* ---------- Dial: hairline ticks + spring-loaded needle ---------- */
+    function createDial(el, label) {
+        const N = 60, CX = 120, CY = 120, R = 104, A0 = 135, SWEEP = 270;
+        const svg = document.createElementNS(NS, 'svg');
+        svg.setAttribute('viewBox', '0 0 240 222');
+        svg.setAttribute('role', 'img');
+        const ang = f => (A0 + SWEEP * f) * Math.PI / 180;
+        const ticks = [];
+        for (let i = 0; i <= N; i++) {
+            const a = ang(i / N), long = i % 5 === 0, r1 = R - (long ? 13 : 8);
+            const ln = document.createElementNS(NS, 'line');
+            ln.setAttribute('x1', CX + r1 * Math.cos(a)); ln.setAttribute('y1', CY + r1 * Math.sin(a));
+            ln.setAttribute('x2', CX + R * Math.cos(a)); ln.setAttribute('y2', CY + R * Math.sin(a));
+            ln.setAttribute('stroke', COLOR.dim); ln.setAttribute('stroke-width', long ? 1.6 : 1.1);
+            ln.setAttribute('stroke-linecap', 'round');
+            svg.appendChild(ln); ticks.push(ln);
+        }
+        const needle = document.createElementNS(NS, 'line');
+        needle.setAttribute('stroke', COLOR.needle); needle.setAttribute('stroke-width', 1.8); needle.setAttribute('stroke-linecap', 'round');
+        svg.appendChild(needle);
+
+        const text = document.createElementNS(NS, 'text');
+        text.setAttribute('x', CX); text.setAttribute('y', CY + 16); text.setAttribute('text-anchor', 'middle');
+        const tNum = document.createElementNS(NS, 'tspan'); tNum.setAttribute('class', 'v');
+        const tUnit = document.createElementNS(NS, 'tspan'); tUnit.setAttribute('class', 'u'); tUnit.setAttribute('dx', '3');
+        text.append(tNum, tUnit); svg.appendChild(text);
+        const tLabel = document.createElementNS(NS, 'text');
+        tLabel.setAttribute('x', CX); tLabel.setAttribute('y', CY + 82); tLabel.setAttribute('text-anchor', 'middle');
+        tLabel.setAttribute('class', 'l'); tLabel.textContent = label; svg.appendChild(tLabel);
+
+        const sub = document.createElement('div'); sub.className = 'sub';
+        el.append(svg, sub);
+
+        let pos = 0, vel = 0, target = 0, color = COLOR.accent, lastColor = null, lastLit = -1;
+        let intro = performance.now(); // power-on sweep: needle swings to the end, then settles
+
+        function draw(p) {
+            const pc = Math.max(0, Math.min(1, p)), a = ang(pc);
+            needle.setAttribute('x1', CX + (R - 34) * Math.cos(a)); needle.setAttribute('y1', CY + (R - 34) * Math.sin(a));
+            needle.setAttribute('x2', CX + (R + 4) * Math.cos(a)); needle.setAttribute('y2', CY + (R + 4) * Math.sin(a));
+            const lit = Math.round(pc * N);
+            if (lit !== lastLit || color !== lastColor) {
+                for (let i = 0; i <= N; i++) ticks[i].setAttribute('stroke', i <= lit && pc > 0.004 ? color : COLOR.dim);
+                lastLit = lit; lastColor = color;
+            }
+        }
+        return {
+            sub,
+            set(fraction, value, unit, newColor) {
+                target = Math.max(0, Math.min(1, fraction));
+                tNum.textContent = value; tUnit.textContent = unit;
+                color = newColor || COLOR.accent;
+                svg.setAttribute('aria-label', `${label}: ${value} ${unit}`);
+            },
+            tick(dt, now) {
+                let goal = target;
+                if (intro && now - intro < 900) goal = 1; else intro = 0;
+                const k = 70, c = 12; // slightly under-damped spring
+                vel += (k * (goal - pos) - c * vel) * dt;
+                pos += vel * dt;
+                draw(pos);
+            }
+        };
+    }
+
+    const dCpu = createDial(document.getElementById('d-cpu'), T.cpu);
+    const dRam = createDial(document.getElementById('d-ram'), T.ram);
+    const dNet = createDial(document.getElementById('d-net'), T.net);
+    const dLat = createDial(document.getElementById('d-lat'), T.lat);
+    const dials = [dCpu, dRam, dNet, dLat];
+    let last = performance.now();
+    (function frame(now) {
+        const dt = Math.min(0.05, (now - last) / 1000); last = now;
+        dials.forEach(d => d.tick(dt, now));
+        requestAnimationFrame(frame);
+    })(last);
+
+    const level = (pct, warn, crit) => pct >= crit ? COLOR.crit : pct >= warn ? COLOR.warn : COLOR.accent;
+
+    /* ---------- Network: auto scale ---------- */
+    const SCALES = [1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 10000];
+    let peak = 0;
+    function scaleFor(mbps) {
+        peak = Math.max(mbps, peak * 0.97); // slow decay so the scale doesn't jump around
+        return SCALES.find(s => s >= peak * 1.1) || SCALES[SCALES.length - 1];
+    }
+    function speed(mbps) {
+        if (mbps < 1) return [fmt(mbps * 1000, 0), 'kbps'];
+        if (mbps >= 1000) return [fmt(mbps / 1000, 2), 'Gbps'];
+        return [fmt(mbps, mbps < 10 ? 1 : 0), 'Mbps'];
+    }
+
+    /* ---------- Live data (Server-Sent Events) ---------- */
+    const dot = document.getElementById('dot'), statusTxt = document.getElementById('status-txt');
+    statusTxt.textContent = T.connecting;
+
+    function connect() {
+        const es = new EventSource('stream');
+        es.onopen = () => { dot.classList.add('on'); statusTxt.textContent = T.live; };
+        es.onerror = () => { dot.classList.remove('on'); statusTxt.textContent = T.reconnecting; };
+        es.onmessage = ev => { try { update(JSON.parse(ev.data)); } catch (e) { console.error(e); } };
+    }
+
+    function uptimeText(s) {
+        const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+        return d > 0 ? `${d}d ${h}h` : `${h}h ${m}min`;
+    }
+
+    function update(s) {
+        document.getElementById('title').textContent = '· ' + s.title;
+        document.title = `LiveHost · ${s.title}`;
+        document.getElementById('version').textContent = 'v' + s.version;
+        document.getElementById('uptime').textContent = s.uptime_s ? ` · ${T.up} ${uptimeText(s.uptime_s)}` : '';
+
+        dCpu.set(s.cpu / 100, fmt(s.cpu, s.cpu < 10 ? 1 : 0), '%', level(s.cpu, 70, 90));
+        dCpu.sub.textContent = `${s.ncpu} ${T.cores} · ${T.load} ${fmt(s.load[0], 2)}`;
+
+        const memPct = 100 * s.mem_used_mb / s.mem_total_mb;
+        dRam.set(memPct / 100, fmt(memPct, 0), '%', level(memPct, 75, 90));
+        dRam.sub.textContent = `${fmt(s.mem_used_mb / 1024, 1)} ${T.of} ${fmt(s.mem_total_mb / 1024, 1)} GB`;
+
+        const total = s.rx_mbps + s.tx_mbps, sc = scaleFor(total), [v, u] = speed(total);
+        dNet.set(total / sc, v, u);
+        dNet.sub.textContent = `↓ ${speed(s.rx_mbps).join(' ')} · ↑ ${speed(s.tx_mbps).join(' ')} · ${s.iface}`;
+
+        renderApps(s);
+    }
+
+    /* ---------- Applications table ---------- */
+    const tbody = document.getElementById('apps');
+    const rows = new Map();
+    const memText = mb => mb >= 1024 ? `${fmt(mb / 1024, 2)} GB` : `${fmt(mb, 0)} MB`;
+
+    function renderApps(s) {
+        if (rows.size === 0) tbody.textContent = '';
+        const biggest = Math.max(...s.apps.map(a => a.mem_mb), 1);
+        const seen = new Set();
+        let tMem = 0, tCpu = 0, tProc = 0;
+        s.apps.forEach(a => {
+            const key = a.kind + ':' + a.name;
+            seen.add(key);
+            tMem += a.mem_mb; tCpu += a.cpu; tProc += a.procs;
+            let r = rows.get(key);
+            if (!r) {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `<td><div class="app"><span class="tag"></span><div style="min-width:0"><div class="nome"></div><div class="desc"></div></div></div></td>
+                    <td class="num"><div class="ram"><div class="bar"><i></i></div><span class="mem"></span></div></td>
+                    <td class="num col-pct muted"></td><td class="num"></td><td class="num col-proc muted"></td>`;
+                const tag = tr.querySelector('.tag');
+                tag.classList.add(a.kind);
+                tag.textContent = KIND_LABEL[a.kind] || T.kinds[a.kind] || a.kind;
+                tr.querySelector('.nome').textContent = a.name;
+                r = { tr, desc: tr.querySelector('.desc'), bar: tr.querySelector('.bar i'), mem: tr.querySelector('.mem'), td: tr.children };
+                rows.set(key, r);
+            }
+            r.desc.textContent = a.desc; r.desc.title = a.desc;
+            r.bar.style.width = (100 * a.mem_mb / biggest).toFixed(1) + '%';
+            r.mem.textContent = memText(a.mem_mb);
+            r.td[2].textContent = fmt(100 * a.mem_mb / s.mem_total_mb, 1) + '%';
+            r.td[3].textContent = fmt(a.cpu, 1) + '%';
+            r.td[3].style.color = a.cpu >= 50 ? COLOR.crit : a.cpu >= 20 ? COLOR.warn : '';
+            r.td[4].textContent = a.procs;
+            tbody.appendChild(r.tr); // re-order by RAM without rebuilding rows
+        });
+        for (const [key, r] of rows) if (!seen.has(key)) { r.tr.remove(); rows.delete(key); }
+        document.getElementById('tot-mem').textContent = memText(tMem);
+        document.getElementById('tot-pct').textContent = fmt(100 * tMem / s.mem_total_mb, 1) + '%';
+        document.getElementById('tot-cpu').textContent = fmt(Math.min(tCpu, 100), 1) + '%';
+        document.getElementById('tot-proc').textContent = tProc;
+    }
+
+    /* ---------- Latency: browser -> server round trip ---------- */
+    const LAT_MAX = 200, samples = [];
+    // built from location.origin so it also works when the page was opened as https://user:pass@host/
+    const BASE = location.origin + location.pathname.replace(/[^/]*$/, '');
+    async function measureLatency() {
+        const t0 = performance.now();
+        try {
+            await fetch(BASE + 'ping?_=' + Date.now(), { cache: 'no-store', credentials: 'same-origin' });
+            samples.push(performance.now() - t0);
+            if (samples.length > 3) samples.shift();
+            const ms = [...samples].sort((a, b) => a - b)[Math.floor(samples.length / 2)]; // median of last 3
+            dLat.set(ms / LAT_MAX, fmt(ms, 0), 'ms', ms >= 150 ? COLOR.crit : ms >= 80 ? COLOR.warn : COLOR.accent);
+            dLat.sub.textContent = T.latHint;
+        } catch (e) {
+            dLat.set(1, '—', '', COLOR.crit);
+            dLat.sub.textContent = T.noReply;
+        }
+    }
+    [dCpu, dRam, dNet].forEach(d => d.set(0, '–', ''));
+    dLat.set(0, '–', 'ms');
+    measureLatency(); setInterval(measureLatency, 2000);
+    connect();
+})();
+</script>
+</body>
+</html>

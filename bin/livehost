@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# LiveHost command line helper.
+set -euo pipefail
+
+PREFIX=/opt/livehost
+CONF=/etc/livehost/livehost.conf
+
+need_root() { [ "$(id -u)" = 0 ] || { echo "Run with sudo: sudo livehost $*" >&2; exit 1; }; }
+
+usage() {
+    cat <<EOF
+LiveHost - real-time server monitor
+
+Usage: sudo livehost <command>
+
+  status      service state, address and version
+  logs        follow the service log (Ctrl+C to leave)
+  passwd      change the login user/password
+  config      show the settings (without the password hash)
+  restart     restart the service (after editing $CONF or /etc/livehost/apps.conf)
+  update      download the latest version, keeping your settings
+  uninstall   remove LiveHost (asks before touching nginx)
+  version     print the installed version
+EOF
+}
+
+conf_get() { grep -E "^$1=" "$CONF" 2>/dev/null | tail -1 | cut -d= -f2- | sed 's/^"//; s/"$//'; }
+
+cmd=${1:-help}
+case "$cmd" in
+    status)
+        systemctl --no-pager --lines=0 status livehost || true
+        echo
+        echo "Version:   $(python3 $PREFIX/livehost.py --version 2>/dev/null | awk '{print $2}')"
+        echo "Listening: $(conf_get LIVEHOST_BIND):$(conf_get LIVEHOST_PORT)"
+        d=$(conf_get LIVEHOST_DOMAIN); [ -n "$d" ] && echo "Domain:    https://$d"
+        echo "Login:     $([ -n "$(conf_get LIVEHOST_PASSWORD_HASH)" ] && echo "on (user $(conf_get LIVEHOST_USER))" || echo off)"
+        ;;
+    logs)
+        journalctl -u livehost -f -n 50
+        ;;
+    passwd)
+        need_root "$cmd"
+        read -r -p "Login user [$(conf_get LIVEHOST_USER || true)]: " u
+        u=${u:-$(conf_get LIVEHOST_USER)}
+        u=${u:-admin}
+        [[ "$u" =~ ^[A-Za-z0-9._@-]+$ ]] || { echo "Use letters, numbers and . _ @ - only." >&2; exit 1; }
+        hash=$(python3 $PREFIX/livehost.py --hash-password)
+        sed -i "s|^LIVEHOST_USER=.*|LIVEHOST_USER=$u|; s|^LIVEHOST_PASSWORD_HASH=.*|LIVEHOST_PASSWORD_HASH=$hash|" "$CONF"
+        systemctl restart livehost
+        echo "Password changed. Your browser may still remember the old one: use a private window if it doesn't ask again."
+        ;;
+    config)
+        need_root "$cmd"
+        grep -v -E '^LIVEHOST_PASSWORD_HASH=' "$CONF"
+        ;;
+    restart)
+        need_root "$cmd"
+        systemctl restart livehost && echo "Restarted."
+        ;;
+    update)
+        need_root "$cmd"
+        repo=$(cat $PREFIX/REPO 2>/dev/null || echo adrianocarllos/livehost)
+        curl -fsSL "https://raw.githubusercontent.com/$repo/main/install.sh" | LIVEHOST_REPO="$repo" bash
+        ;;
+    uninstall)
+        need_root "$cmd"
+        read -r -p "Remove LiveHost from this server? [y/N] " a
+        [[ "$a" =~ ^[YySs] ]] || exit 0
+        site=$(conf_get LIVEHOST_NGINX_SITE)
+        systemctl disable --now livehost 2>/dev/null || true
+        rm -f /etc/systemd/system/livehost.service
+        systemctl daemon-reload
+        if [ -n "$site" ] && [ -f "$site" ]; then
+            read -r -p "Also remove the nginx site $site? [y/N] " a
+            if [[ "$a" =~ ^[YySs] ]]; then
+                rm -f "$site" "/etc/nginx/sites-enabled/$(basename "$site")"
+                nginx -t >/dev/null 2>&1 && systemctl reload nginx
+                echo "nginx site removed (the HTTPS certificate stays in /etc/letsencrypt; remove it with certbot delete)."
+            fi
+        fi
+        rm -rf "$PREFIX" /etc/livehost
+        rm -f /usr/local/bin/livehost
+        echo "LiveHost removed."
+        ;;
+    version|-v|--version)
+        python3 $PREFIX/livehost.py --version
+        ;;
+    help|-h|--help|*)
+        usage
+        ;;
+esac

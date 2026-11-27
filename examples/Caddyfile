@@ -1,0 +1,7 @@
+# LiveHost behind Caddy (automatic HTTPS). Install LiveHost with option 3 (local),
+# then add this block to your Caddyfile and reload Caddy.
+monitor.example.com {
+    reverse_proxy 127.0.0.1:8097 {
+        flush_interval -1   # live stream (Server-Sent Events): send each update immediately
+    }
+}
