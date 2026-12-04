@@ -1,18 +1,18 @@
 # LiveHost
 
-**Real-time server monitor in one command.** Hairline gauges for CPU, memory, network and latency, plus how much RAM and CPU each of your applications is using *right now*.
+**Real-time server monitor in one command.** Hairline gauges for CPU, memory, disk, network and latency, plus how much RAM and CPU each of your applications is using *right now*.
 
 No history, no database, no agents, no dependencies — a single Python file that reads `/proc` and streams to your browser.
 
 🇧🇷 [Leia em português](README.pt-BR.md)
 
-![LiveHost dashboard: gauges for CPU, memory, network and latency above a table of applications with their RAM and CPU use](docs/screenshot.png)
+![LiveHost dashboard: gauges for CPU, memory, disk, network and latency above a table of applications with their RAM and CPU use](docs/screenshot.png)
 
 <sub>Screenshot with sample data.</sub>
 
 ## Features
 
-- **4 live gauges** with a mechanical needle: CPU, RAM, network traffic (↓/↑), and latency from *your browser* to the server.
+- **5 live gauges** with a mechanical needle: CPU, RAM, disk space (free and total), network traffic (↓/↑), and latency from *your browser* to the server.
 - **Per-application memory and CPU**, grouped by systemd service and Docker container. Memory is **PSS**: shared memory is split between the processes that share it, so nothing is counted twice (unlike the RES column in `top`/`htop`).
 - Linux's own services (ssh, cron, systemd-*…) are folded into one *System* row, so the table shows **your** apps.
 - **Tiny footprint: about 10–15 MB of RAM.** It only collects while a page is open: with nobody watching it uses no CPU at all; with the page open, about 10 % of one CPU core (1 reading per second).
@@ -57,17 +57,18 @@ curl -fsSL https://raw.githubusercontent.com/adrianocarllos/livehost/main/instal
 | `LIVEHOST_DOMAIN`, `LIVEHOST_EMAIL` | for `domain` |
 | `LIVEHOST_PORT` | default `8097` |
 | `LIVEHOST_IFACE`, `LIVEHOST_TITLE` | optional |
+| `LIVEHOST_DISK` | a path on the disk for the disk gauge, default `/` (set in `/etc/livehost/livehost.conf`) |
 | `LIVEHOST_USER`, `LIVEHOST_PASSWORD` | login (password ≥ 8 chars; generated if empty) |
 | `LIVEHOST_NO_AUTH=1` | `local` mode only: no login (when your proxy already authenticates) |
 | `LIVEHOST_RECONFIGURE=1` | ask everything again on an existing install |
 | `LIVEHOST_NONINTERACTIVE=1` | never prompt, use defaults |
-| `LIVEHOST_VERSION` | install a release tag (e.g. `v1.0.5`) instead of the latest `main` |
+| `LIVEHOST_VERSION` | install a release tag (e.g. `v1.1.0`) instead of the latest `main` |
 | `LIVEHOST_TRUST_PROXY=1` | `local` mode behind your own proxy that overwrites `X-Real-IP` (set in `/etc/livehost/livehost.conf`) |
 
 To install a fixed version (see [releases](https://github.com/adrianocarllos/livehost/tags)):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/adrianocarllos/livehost/v1.0.5/install.sh | sudo LIVEHOST_VERSION=v1.0.5 bash
+curl -fsSL https://raw.githubusercontent.com/adrianocarllos/livehost/v1.1.0/install.sh | sudo LIVEHOST_VERSION=v1.1.0 bash
 ```
 
 > Option 1 runs `certbot --agree-tos`: by choosing it you accept the [Let's Encrypt Subscriber Agreement](https://letsencrypt.org/repository/).
@@ -136,6 +137,7 @@ All endpoints require the login when it is enabled.
 |---|---|
 | CPU | `/proc/stat` (busy time between two reads) |
 | RAM | `/proc/meminfo`: `MemTotal − MemAvailable` (cache the kernel can free doesn't count) |
+| Disk | `statvfs()` of `/` (or `LIVEHOST_DISK`), like `df`: used, free and total; space reserved for root is not counted as free |
 | Network | `/proc/net/dev` bytes on the chosen interface |
 | App RAM | sum of `Pss` from `/proc/<pid>/smaps_rollup` of each process in the service/container |
 | App CPU | `utime + stime` from `/proc/<pid>/stat`, as % of the whole machine |

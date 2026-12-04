@@ -10,7 +10,7 @@
 set -euo pipefail
 
 REPO="${LIVEHOST_REPO:-adrianocarllos/livehost}"
-# LIVEHOST_VERSION=v1.0.5 installs that release; default: latest code on main
+# LIVEHOST_VERSION=v1.1.0 installs that release; default: latest code on main
 BRANCH="${LIVEHOST_VERSION:-${LIVEHOST_BRANCH:-main}}"
 PREFIX=/opt/livehost
 CONF_DIR=/etc/livehost

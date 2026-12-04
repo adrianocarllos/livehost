@@ -1,18 +1,18 @@
 # LiveHost
 
-**Monitor do servidor em tempo real, instalado com um comando.** Relógios de CPU, memória, internet e latência, e quanto de RAM e CPU cada aplicação está usando *agora*.
+**Monitor do servidor em tempo real, instalado com um comando.** Relógios de CPU, memória, disco, internet e latência, e quanto de RAM e CPU cada aplicação está usando *agora*.
 
 Sem histórico, sem banco de dados, sem agentes, sem dependências: um único arquivo Python que lê o `/proc` e transmite para o seu navegador.
 
 🇺🇸 [Read in English](README.md)
 
-![Painel do LiveHost: relógios de CPU, memória, internet e latência acima de uma tabela com a RAM e a CPU de cada aplicação](docs/screenshot.png)
+![Painel do LiveHost: relógios de CPU, memória, disco, internet e latência acima de uma tabela com a RAM e a CPU de cada aplicação](docs/screenshot.png)
 
 <sub>Imagem com dados de exemplo.</sub>
 
 ## O que mostra
 
-- **4 relógios ao vivo** com ponteiro mecânico: CPU, RAM, tráfego de internet (↓/↑) e latência do *seu navegador* até o servidor.
+- **5 relógios ao vivo** com ponteiro mecânico: CPU, RAM, espaço em disco (livre e total), tráfego de internet (↓/↑) e latência do *seu navegador* até o servidor.
 - **RAM e CPU de cada aplicação**, agrupadas por serviço do systemd e por container Docker. A memória é a **PSS**: a memória compartilhada é dividida entre os processos que a usam, então nada é contado duas vezes (diferente da coluna RES do `top`/`htop`).
 - Os serviços do próprio Linux (ssh, cron, systemd-*…) ficam juntos numa linha *Sistema*, para a tabela mostrar **as suas** aplicações.
 - **Leve: consome em torno de 10 a 15 MB de RAM.** Só coleta enquanto alguma página está aberta: sem ninguém olhando, não usa CPU; com a página aberta, cerca de 10 % de um núcleo (1 leitura por segundo).
@@ -108,6 +108,7 @@ flowchart LR
 |---|---|
 | CPU | `/proc/stat` (tempo ocupado entre duas leituras) |
 | RAM | `/proc/meminfo`: `MemTotal − MemAvailable` (cache que o kernel pode liberar não conta) |
+| Disco | `statvfs()` de `/` (ou `LIVEHOST_DISK`), igual ao `df`: usado, livre e total; o espaço reservado ao root não conta como livre |
 | Internet | bytes de `/proc/net/dev` na interface escolhida |
 | RAM por app | soma do `Pss` de `/proc/<pid>/smaps_rollup` de cada processo do serviço/container |
 | CPU por app | `utime + stime` de `/proc/<pid>/stat`, em % da máquina toda |
@@ -132,7 +133,7 @@ e rode `sudo livehost restart`.
 - Atrás do seu próprio proxy (opção 3), faça o proxy sobrescrever o `X-Real-IP` e configure `LIVEHOST_TRUST_PROXY=1`.
 - Para não confiar automaticamente em código novo, instale uma versão fixa:
   ```bash
-  curl -fsSL https://raw.githubusercontent.com/adrianocarllos/livehost/v1.0.5/install.sh | sudo LIVEHOST_VERSION=v1.0.5 bash
+  curl -fsSL https://raw.githubusercontent.com/adrianocarllos/livehost/v1.1.0/install.sh | sudo LIVEHOST_VERSION=v1.1.0 bash
   ```
 
 Modelo de segurança completo, limites e como reportar uma falha: [SECURITY.md](SECURITY.md) (em inglês).

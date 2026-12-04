@@ -30,9 +30,10 @@
     function snapshot() {
         tick++;
         return {
-            t: Date.now(), title: 'demo-server', version: '1.0.5',
+            t: Date.now(), title: 'demo-server', version: '1.1.0',
             cpu: wobble(14.2, 1.5), ncpu: 4, load: [0.58, 0.51, 0.47],
             mem_total_mb: 7941, mem_used_mb: Math.round(wobble(3180, 15)),
+            disk_path: '/', disk_total_mb: 163840, disk_used_mb: 61850, disk_avail_mb: 93600,
             iface: 'eth0', rx_mbps: wobble(2.4, 0.3), tx_mbps: wobble(0.7, 0.1),
             uptime_s: 12 * 86400 + 4 * 3600,
             apps: APPS.map(([name, desc, kind, mem, cpu, procs]) => ({

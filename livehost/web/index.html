@@ -32,8 +32,8 @@
     .dot.on { background: var(--ok); animation: pulse 2s infinite; }
     @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(52,211,153,0.5); } 70% { box-shadow: 0 0 0 8px rgba(52,211,153,0); } 100% { box-shadow: 0 0 0 0 rgba(52,211,153,0); } }
 
-    .dials { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0 28px; }
-    .dial { display: flex; flex-direction: column; align-items: center; }
+    .dials { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 12px 0 28px; }
+    .dial { display: flex; flex-direction: column; align-items: center; flex: 0 0 calc(20% - 6.4px); min-width: 0; }
     .dial svg { width: 100%; max-width: 270px; height: auto; display: block; overflow: visible; }
     .dial .v { font-size: 46px; font-weight: 600; fill: var(--text); letter-spacing: -1.5px; font-variant-numeric: tabular-nums; }
     .dial .u { font-size: 17px; font-weight: 500; fill: var(--muted); }
@@ -74,13 +74,15 @@
     footer a { color: var(--muted); }
 
     @media (max-width: 980px) {
-        .dials { grid-template-columns: repeat(2, 1fr); row-gap: 20px; }
+        .dials { row-gap: 20px; }
+        .dial { flex-basis: calc(33.333% - 5.4px); }
         .bar { width: 70px; }
         .col-proc { display: none; }
         .desc { max-width: 220px; }
     }
     @media (max-width: 600px) {
         .wrap { padding: 18px 12px 28px; }
+        .dial { flex-basis: calc(50% - 4px); }
         .col-pct, .bar { display: none; }
         .desc { max-width: 170px; }
         td, th { padding-left: 6px; padding-right: 6px; }
@@ -97,6 +99,7 @@
     <section class="dials">
         <div class="dial" id="d-cpu"></div>
         <div class="dial" id="d-ram"></div>
+        <div class="dial" id="d-disk"></div>
         <div class="dial" id="d-net"></div>
         <div class="dial" id="d-lat"></div>
     </section>
@@ -131,8 +134,8 @@
     const STR = {
         en: {
             connecting: 'connecting…', live: 'live', reconnecting: 'reconnecting…', up: 'up',
-            cpu: 'CPU', ram: 'Memory', net: 'Network', lat: 'Latency',
-            cores: 'cores', load: 'load', of: 'of', scale: 'scale',
+            cpu: 'CPU', ram: 'Memory', disk: 'Disk', net: 'Network', lat: 'Latency',
+            cores: 'cores', load: 'load', of: 'of', scale: 'scale', free: 'free',
             latHint: 'from your browser to the server', noReply: 'no reply', relogin: 'login expired · reload the page',
             apps: 'Applications', appsHint: 'Real memory per app (shared memory split, never counted twice) · CPU as % of the whole machine',
             app: 'Application', ramPct: '% RAM', procs: 'Proc.', waiting: 'Waiting for data…', total: 'All applications',
@@ -141,8 +144,8 @@
         },
         pt: {
             connecting: 'conectando…', live: 'ao vivo', reconnecting: 'reconectando…', up: 'ligado há',
-            cpu: 'CPU', ram: 'Memória RAM', net: 'Internet', lat: 'Latência',
-            cores: 'núcleos', load: 'carga', of: 'de', scale: 'escala',
+            cpu: 'CPU', ram: 'Memória RAM', disk: 'Disco', net: 'Internet', lat: 'Latência',
+            cores: 'núcleos', load: 'carga', of: 'de', scale: 'escala', free: 'livres',
             latHint: 'do seu navegador até o servidor', noReply: 'sem resposta', relogin: 'login expirou · recarregue a página',
             apps: 'Aplicações', appsHint: 'RAM real de cada aplicação (memória compartilhada dividida, sem contar em dobro) · CPU em % da máquina toda',
             app: 'Aplicação', ramPct: '% RAM', procs: 'Proc.', waiting: 'Aguardando dados…', total: 'Total das aplicações',
@@ -160,6 +163,7 @@
     const NS = 'http://www.w3.org/2000/svg';
     const COLOR = { accent: '#a78bfa', warn: '#fbbf24', crit: '#f87171', dim: '#2c2c31', needle: '#f4f4f5' };
     const fmt = (v, d) => v.toLocaleString(LOCALE, { minimumFractionDigits: d, maximumFractionDigits: d });
+    const size = mb => mb >= 1024 * 1000 ? `${fmt(mb / 1048576, 2)} TB` : `${fmt(mb / 1024, mb < 10240 ? 1 : 0)} GB`;
 
     /* ---------- Dial: hairline ticks + spring-loaded needle ---------- */
     function createDial(el, label) {
@@ -228,9 +232,10 @@
 
     const dCpu = createDial(document.getElementById('d-cpu'), T.cpu);
     const dRam = createDial(document.getElementById('d-ram'), T.ram);
+    const dDisk = createDial(document.getElementById('d-disk'), T.disk);
     const dNet = createDial(document.getElementById('d-net'), T.net);
     const dLat = createDial(document.getElementById('d-lat'), T.lat);
-    const dials = [dCpu, dRam, dNet, dLat];
+    const dials = [dCpu, dRam, dDisk, dNet, dLat];
     let last = performance.now();
     (function frame(now) {
         const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -281,6 +286,14 @@
         const memPct = 100 * s.mem_used_mb / s.mem_total_mb;
         dRam.set(memPct / 100, fmt(memPct, 0), '%', level(memPct, 75, 90));
         dRam.sub.textContent = `${fmt(s.mem_used_mb / 1024, 1)} ${T.of} ${fmt(s.mem_total_mb / 1024, 1)} GB`;
+
+        if (s.disk_total_mb > 0) {
+            // like df: % of the space usable by apps (blocks reserved for root left out)
+            const diskPct = 100 * s.disk_used_mb / Math.max(s.disk_used_mb + s.disk_avail_mb, 1);
+            dDisk.set(diskPct / 100, fmt(diskPct, 0), '%', level(diskPct, 80, 90));
+            dDisk.sub.textContent = `${size(s.disk_avail_mb)} ${T.free} ${T.of} ${size(s.disk_total_mb)}`;
+            dDisk.sub.title = s.disk_path;
+        }
 
         const total = s.rx_mbps + s.tx_mbps, sc = scaleFor(total), [v, u] = speed(total);
         dNet.set(total / sc, v, u);
@@ -363,7 +376,7 @@
             dLat.sub.textContent = T.noReply;
         }
     }
-    [dCpu, dRam, dNet].forEach(d => d.set(0, '–', ''));
+    [dCpu, dRam, dDisk, dNet].forEach(d => d.set(0, '–', ''));
     dLat.set(0, '–', 'ms');
     measureLatency(); pinger = setInterval(measureLatency, 2000);
     connect();

@@ -11,6 +11,7 @@ Configuration comes from environment variables (systemd loads /etc/livehost/live
   LIVEHOST_BIND        address to listen on              (default 127.0.0.1)
   LIVEHOST_PORT        TCP port                          (default 8097)
   LIVEHOST_IFACE       network interface for the gauge   (default: interface of the default route)
+  LIVEHOST_DISK        a path on the disk to measure     (default: /)
   LIVEHOST_USER        login user  (empty = no login, only safe behind a reverse proxy with its own auth)
   LIVEHOST_PASSWORD_HASH   pbkdf2_sha256:<iterations>:<salt hex>:<hash hex>  (create with --hash-password)
   LIVEHOST_APPS_FILE   optional file with friendly names (default /etc/livehost/apps.conf)
@@ -35,7 +36,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.0.5"
+VERSION = "1.1.0"
 
 BIND = os.environ.get("LIVEHOST_BIND", "127.0.0.1")
 PORT = int(os.environ.get("LIVEHOST_PORT", "8097"))
@@ -96,6 +97,7 @@ def default_iface():
 
 
 IFACE = os.environ.get("LIVEHOST_IFACE", "").strip() or default_iface()
+DISK = os.environ.get("LIVEHOST_DISK", "").strip() or "/"
 
 
 def cpu_times():
@@ -113,6 +115,18 @@ def memory():
     total = info["MemTotal"]
     available = info.get("MemAvailable", info.get("MemFree", 0))
     return total, total - available
+
+
+def disk(path):
+    """Storage of the filesystem holding `path`, like `df`: (total, used, available) in bytes.
+    'available' is what non-root users can still write (the blocks reserved for root are excluded)."""
+    try:
+        st = os.statvfs(path)
+    except OSError:
+        return 0, 0, 0
+    total = st.f_blocks * st.f_frsize
+    used = (st.f_blocks - st.f_bfree) * st.f_frsize
+    return total, used, st.f_bavail * st.f_frsize
 
 
 def net_bytes(iface):
@@ -329,6 +343,7 @@ class Collector:
         cpu = max(0.0, min(100.0, 100.0 * (1 - (idle - idle0) / max(total - total0, 1))))
 
         mem_total_kb, mem_used_kb = memory()
+        disk_total, disk_used, disk_avail = disk(DISK)
 
         rx, tx = net_bytes(IFACE)
         rx0, tx0 = self._net_prev
@@ -394,6 +409,10 @@ class Collector:
             "load": [float(x) for x in read("/proc/loadavg").split()[:3]],
             "mem_total_mb": round(mem_total_kb / 1024),
             "mem_used_mb": round(mem_used_kb / 1024),
+            "disk_path": DISK,
+            "disk_total_mb": round(disk_total / 1048576),
+            "disk_used_mb": round(disk_used / 1048576),
+            "disk_avail_mb": round(disk_avail / 1048576),
             "iface": IFACE,
             "rx_mbps": round(max(0, rx - rx0) * 8 / dt / 1e6, 3),
             "tx_mbps": round(max(0, tx - tx0) * 8 / dt / 1e6, 3),
