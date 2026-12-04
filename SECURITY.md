@@ -28,7 +28,7 @@ CPU use, network traffic), so the goal is that **only people with the login can 
 - With your own proxy (option 3), make the proxy overwrite `X-Real-IP` and set `LIVEHOST_TRUST_PROXY=1` (see `examples/Caddyfile`). Otherwise every visitor looks like `127.0.0.1` and one person guessing passwords locks everyone out.
 - To avoid automatically trusting new code, install a tagged release instead of `main`:
   ```bash
-  curl -fsSL https://raw.githubusercontent.com/adrianocarllos/livehost/v1.1.0/install.sh | sudo LIVEHOST_VERSION=v1.1.0 bash
+  curl -fsSL https://raw.githubusercontent.com/adrianocarllos/livehost/v1.1.1/install.sh | sudo LIVEHOST_VERSION=v1.1.1 bash
   ```
   Read `install.sh` before piping it to `bash`, as with any installer.
 

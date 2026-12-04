@@ -10,7 +10,7 @@
 set -euo pipefail
 
 REPO="${LIVEHOST_REPO:-adrianocarllos/livehost}"
-# LIVEHOST_VERSION=v1.1.0 installs that release; default: latest code on main
+# LIVEHOST_VERSION=v1.1.1 installs that release; default: latest code on main
 BRANCH="${LIVEHOST_VERSION:-${LIVEHOST_BRANCH:-main}}"
 PREFIX=/opt/livehost
 CONF_DIR=/etc/livehost
@@ -84,10 +84,10 @@ if [ -n "$SELF_DIR" ] && [ -f "$SELF_DIR/livehost/livehost.py" ]; then
     SRC=$SELF_DIR
 else
     TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
-    URL="https://github.com/$REPO/archive/$BRANCH.tar.gz"   # works for branches and tags
+    SRC_URL="https://github.com/$REPO/archive/$BRANCH.tar.gz"   # works for branches and tags
     info "Downloading LiveHost ($REPO@$BRANCH)…"
-    if command -v curl >/dev/null; then curl -fsSL "$URL" -o "$TMP/src.tgz"
-    elif command -v wget >/dev/null; then wget -qO "$TMP/src.tgz" "$URL"
+    if command -v curl >/dev/null; then curl -fsSL "$SRC_URL" -o "$TMP/src.tgz"
+    elif command -v wget >/dev/null; then wget -qO "$TMP/src.tgz" "$SRC_URL"
     else die "curl or wget is required."; fi
     tar -xzf "$TMP/src.tgz" -C "$TMP"
     SRC=$(find "$TMP" -maxdepth 3 -name livehost.py -path '*/livehost/*' -printf '%h\n' | head -1)

@@ -133,7 +133,7 @@ e rode `sudo livehost restart`.
 - Atrás do seu próprio proxy (opção 3), faça o proxy sobrescrever o `X-Real-IP` e configure `LIVEHOST_TRUST_PROXY=1`.
 - Para não confiar automaticamente em código novo, instale uma versão fixa:
   ```bash
-  curl -fsSL https://raw.githubusercontent.com/adrianocarllos/livehost/v1.1.0/install.sh | sudo LIVEHOST_VERSION=v1.1.0 bash
+  curl -fsSL https://raw.githubusercontent.com/adrianocarllos/livehost/v1.1.1/install.sh | sudo LIVEHOST_VERSION=v1.1.1 bash
   ```
 
 Modelo de segurança completo, limites e como reportar uma falha: [SECURITY.md](SECURITY.md) (em inglês).

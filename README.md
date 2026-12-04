@@ -62,13 +62,13 @@ curl -fsSL https://raw.githubusercontent.com/adrianocarllos/livehost/main/instal
 | `LIVEHOST_NO_AUTH=1` | `local` mode only: no login (when your proxy already authenticates) |
 | `LIVEHOST_RECONFIGURE=1` | ask everything again on an existing install |
 | `LIVEHOST_NONINTERACTIVE=1` | never prompt, use defaults |
-| `LIVEHOST_VERSION` | install a release tag (e.g. `v1.1.0`) instead of the latest `main` |
+| `LIVEHOST_VERSION` | install a release tag (e.g. `v1.1.1`) instead of the latest `main` |
 | `LIVEHOST_TRUST_PROXY=1` | `local` mode behind your own proxy that overwrites `X-Real-IP` (set in `/etc/livehost/livehost.conf`) |
 
 To install a fixed version (see [releases](https://github.com/adrianocarllos/livehost/tags)):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/adrianocarllos/livehost/v1.1.0/install.sh | sudo LIVEHOST_VERSION=v1.1.0 bash
+curl -fsSL https://raw.githubusercontent.com/adrianocarllos/livehost/v1.1.1/install.sh | sudo LIVEHOST_VERSION=v1.1.1 bash
 ```
 
 > Option 1 runs `certbot --agree-tos`: by choosing it you accept the [Let's Encrypt Subscriber Agreement](https://letsencrypt.org/repository/).

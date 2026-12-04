@@ -30,7 +30,7 @@
     function snapshot() {
         tick++;
         return {
-            t: Date.now(), title: 'demo-server', version: '1.1.0',
+            t: Date.now(), title: 'demo-server', version: '1.1.1',
             cpu: wobble(14.2, 1.5), ncpu: 4, load: [0.58, 0.51, 0.47],
             mem_total_mb: 7941, mem_used_mb: Math.round(wobble(3180, 15)),
             disk_path: '/', disk_total_mb: 163840, disk_used_mb: 61850, disk_avail_mb: 93600,
