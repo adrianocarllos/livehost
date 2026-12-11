@@ -135,7 +135,7 @@
         en: {
             connecting: 'connecting…', live: 'live', reconnecting: 'reconnecting…', up: 'up',
             cpu: 'CPU', ram: 'Memory', disk: 'Disk', net: 'Network', lat: 'Latency',
-            cores: 'cores', load: 'load', of: 'of', scale: 'scale', free: 'free',
+            cores: 'cores', load: 'load', of: 'of', scale: 'scale', free: 'free', partitions: 'partitions',
             latHint: 'from your browser to the server', noReply: 'no reply', relogin: 'login expired · reload the page',
             apps: 'Applications', appsHint: 'Real memory per app (shared memory split, never counted twice) · CPU as % of the whole machine',
             app: 'Application', ramPct: '% RAM', procs: 'Proc.', waiting: 'Waiting for data…', total: 'All applications',
@@ -145,7 +145,7 @@
         pt: {
             connecting: 'conectando…', live: 'ao vivo', reconnecting: 'reconectando…', up: 'ligado há',
             cpu: 'CPU', ram: 'Memória RAM', disk: 'Disco', net: 'Internet', lat: 'Latência',
-            cores: 'núcleos', load: 'carga', of: 'de', scale: 'escala', free: 'livres',
+            cores: 'núcleos', load: 'carga', of: 'de', scale: 'escala', free: 'livres', partitions: 'partições',
             latHint: 'do seu navegador até o servidor', noReply: 'sem resposta', relogin: 'login expirou · recarregue a página',
             apps: 'Aplicações', appsHint: 'RAM real de cada aplicação (memória compartilhada dividida, sem contar em dobro) · CPU em % da máquina toda',
             app: 'Aplicação', ramPct: '% RAM', procs: 'Proc.', waiting: 'Aguardando dados…', total: 'Total das aplicações',
@@ -289,10 +289,19 @@
 
         if (s.disk_total_mb > 0) {
             // like df: % of the space usable by apps (blocks reserved for root left out)
+            const pct = d => 100 * d.used_mb / Math.max(d.used_mb + d.avail_mb, 1);
             const diskPct = 100 * s.disk_used_mb / Math.max(s.disk_used_mb + s.disk_avail_mb, 1);
-            dDisk.set(diskPct / 100, fmt(diskPct, 0), '%', level(diskPct, 80, 90));
-            dDisk.sub.textContent = `${size(s.disk_avail_mb)} ${T.free} ${T.of} ${size(s.disk_total_mb)}`;
-            dDisk.sub.title = s.disk_path;
+            const parts = s.disks || [];
+            // the needle shows all partitions added up; the colour follows the fullest one,
+            // so a full / is not hidden behind a big, empty /var
+            const worst = parts.reduce((w, d) => (!w || pct(d) > pct(w)) ? d : w, null);
+            const worstPct = worst ? pct(worst) : diskPct;
+            dDisk.set(diskPct / 100, fmt(diskPct, 0), '%', level(Math.max(diskPct, worstPct), 80, 90));
+            let sub = `${size(s.disk_avail_mb)} ${T.free} ${T.of} ${size(s.disk_total_mb)}`;
+            if (parts.length > 1 && worstPct >= 80) sub += ` · ${worst.path} ${fmt(worstPct, 0)}%`;
+            else if (parts.length > 1) sub += ` · ${parts.length} ${T.partitions}`;
+            dDisk.sub.textContent = sub;
+            dDisk.sub.title = parts.map(d => `${d.path}  ${fmt(pct(d), 0)}% · ${size(d.avail_mb)} ${T.free} ${T.of} ${size(d.total_mb)}`).join('\n');
         }
 
         const total = s.rx_mbps + s.tx_mbps, sc = scaleFor(total), [v, u] = speed(total);

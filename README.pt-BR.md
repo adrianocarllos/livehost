@@ -12,7 +12,7 @@ Sem histórico, sem banco de dados, sem agentes, sem dependências: um único ar
 
 ## O que mostra
 
-- **5 relógios ao vivo** com ponteiro mecânico: CPU, RAM, espaço em disco (livre e total), tráfego de internet (↓/↑) e latência do *seu navegador* até o servidor.
+- **5 relógios ao vivo** com ponteiro mecânico: CPU, RAM, espaço em disco (livre e total, somando todas as partições e ficando vermelho se alguma estiver quase cheia), tráfego de internet (↓/↑) e latência do *seu navegador* até o servidor.
 - **RAM e CPU de cada aplicação**, agrupadas por serviço do systemd e por container Docker. A memória é a **PSS**: a memória compartilhada é dividida entre os processos que a usam, então nada é contado duas vezes (diferente da coluna RES do `top`/`htop`).
 - Os serviços do próprio Linux (ssh, cron, systemd-*…) ficam juntos numa linha *Sistema*, para a tabela mostrar **as suas** aplicações.
 - **Leve: consome em torno de 10 a 15 MB de RAM.** Só coleta enquanto alguma página está aberta: sem ninguém olhando, não usa CPU; com a página aberta, cerca de 10 % de um núcleo (1 leitura por segundo).
@@ -108,7 +108,7 @@ flowchart LR
 |---|---|
 | CPU | `/proc/stat` (tempo ocupado entre duas leituras) |
 | RAM | `/proc/meminfo`: `MemTotal − MemAvailable` (cache que o kernel pode liberar não conta) |
-| Disco | `statvfs()` de `/` (ou `LIVEHOST_DISK`), igual ao `df`: usado, livre e total; o espaço reservado ao root não conta como livre |
+| Disco | `statvfs()` de cada partição real de disco em `/proc/1/mountinfo` (ext4, xfs, btrfs…; sem `/boot`, tmpfs, camadas do Docker ou snaps), somadas, igual ao `df`; o espaço reservado ao root não conta como livre. Passe o mouse no texto abaixo do relógio para ver cada partição |
 | Internet | bytes de `/proc/net/dev` na interface escolhida |
 | RAM por app | soma do `Pss` de `/proc/<pid>/smaps_rollup` de cada processo do serviço/container |
 | CPU por app | `utime + stime` de `/proc/<pid>/stat`, em % da máquina toda |
@@ -133,7 +133,7 @@ e rode `sudo livehost restart`.
 - Atrás do seu próprio proxy (opção 3), faça o proxy sobrescrever o `X-Real-IP` e configure `LIVEHOST_TRUST_PROXY=1`.
 - Para não confiar automaticamente em código novo, instale uma versão fixa:
   ```bash
-  curl -fsSL https://raw.githubusercontent.com/adrianocarllos/livehost/v1.1.1/install.sh | sudo LIVEHOST_VERSION=v1.1.1 bash
+  curl -fsSL https://raw.githubusercontent.com/adrianocarllos/livehost/v1.2.0/install.sh | sudo LIVEHOST_VERSION=v1.2.0 bash
   ```
 
 Modelo de segurança completo, limites e como reportar uma falha: [SECURITY.md](SECURITY.md) (em inglês).

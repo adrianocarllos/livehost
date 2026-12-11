@@ -11,7 +11,7 @@ Configuration comes from environment variables (systemd loads /etc/livehost/live
   LIVEHOST_BIND        address to listen on              (default 127.0.0.1)
   LIVEHOST_PORT        TCP port                          (default 8097)
   LIVEHOST_IFACE       network interface for the gauge   (default: interface of the default route)
-  LIVEHOST_DISK        a path on the disk to measure     (default: /)
+  LIVEHOST_DISK        mount points to measure, comma-separated (default: every real disk partition)
   LIVEHOST_USER        login user  (empty = no login, only safe behind a reverse proxy with its own auth)
   LIVEHOST_PASSWORD_HASH   pbkdf2_sha256:<iterations>:<salt hex>:<hash hex>  (create with --hash-password)
   LIVEHOST_APPS_FILE   optional file with friendly names (default /etc/livehost/apps.conf)
@@ -36,7 +36,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.1.1"
+VERSION = "1.2.0"
 
 BIND = os.environ.get("LIVEHOST_BIND", "127.0.0.1")
 PORT = int(os.environ.get("LIVEHOST_PORT", "8097"))
@@ -97,7 +97,7 @@ def default_iface():
 
 
 IFACE = os.environ.get("LIVEHOST_IFACE", "").strip() or default_iface()
-DISK = os.environ.get("LIVEHOST_DISK", "").strip() or "/"
+DISK = os.environ.get("LIVEHOST_DISK", "").strip()  # empty = every real disk partition
 
 
 def cpu_times():
@@ -117,16 +117,56 @@ def memory():
     return total, total - available
 
 
-def disk(path):
-    """Storage of the filesystem holding `path`, like `df`: (total, used, available) in bytes.
-    'available' is what non-root users can still write (the blocks reserved for root are excluded)."""
-    try:
-        st = os.statvfs(path)
-    except OSError:
-        return 0, 0, 0
-    total = st.f_blocks * st.f_frsize
-    used = (st.f_blocks - st.f_bfree) * st.f_frsize
-    return total, used, st.f_bavail * st.f_frsize
+DISK_FSTYPES = {"ext2", "ext3", "ext4", "xfs", "btrfs", "zfs", "f2fs", "jfs", "reiserfs", "bcachefs",
+                "vfat", "exfat", "ntfs", "ntfs3", "fuseblk"}
+DISK_SKIP = ("/boot/", "/snap/", "/var/snap/", "/var/lib/docker/", "/var/lib/kubelet/")
+# The service runs in its own mount namespace (ProtectHome hides /home, for example), so mounts are
+# listed and measured through PID 1's view of the filesystem: /proc/1/mountinfo and /proc/1/root.
+HOST_ROOT = "/proc/1/root" if os.path.isdir("/proc/1/root/proc") else ""
+
+
+def unescape_mount(path):
+    return path.replace("\\040", " ").replace("\\011", "\t").replace("\\012", "\n").replace("\\134", "\\")
+
+
+def disk_mounts():
+    """Mount points of real disk filesystems, one per device (bind mounts and btrfs subvolumes of the
+    same device count once). LIVEHOST_DISK=/,/var picks them by hand."""
+    if DISK:
+        return [p.strip() for p in DISK.split(",") if p.strip()]
+    for src in ("/proc/1/mountinfo", "/proc/self/mountinfo"):
+        try:
+            lines = read(src).splitlines()
+            break
+        except OSError:
+            lines = []
+    seen, mounts = set(), []
+    for line in lines:
+        left, _, right = line.partition(" - ")
+        f, r = left.split(), right.split()
+        if len(f) < 5 or not r or r[0] not in DISK_FSTYPES:
+            continue
+        dev, mp = f[2], unescape_mount(f[4])
+        if dev in seen or mp == "/boot" or mp.startswith(DISK_SKIP):
+            continue
+        seen.add(dev)
+        mounts.append(mp)
+    return mounts or ["/"]
+
+
+def disk_usage(mp):
+    """Like `df`: (device, total, used, available) bytes. 'available' excludes the blocks reserved for root."""
+    for path in ((HOST_ROOT + mp) if HOST_ROOT else None, mp):
+        if not path:
+            continue
+        try:
+            st, dev = os.statvfs(path), os.stat(path).st_dev
+        except OSError:
+            continue
+        if st.f_blocks:
+            return (dev, st.f_blocks * st.f_frsize, (st.f_blocks - st.f_bfree) * st.f_frsize,
+                    st.f_bavail * st.f_frsize)
+    return None
 
 
 def net_bytes(iface):
@@ -330,6 +370,19 @@ class Collector:
         self._net_prev = net_bytes(IFACE)
         self._ticks_prev = {}
         self._t_prev = time.monotonic()
+        self._mounts, self._mounts_at = [], 0.0
+
+    def disks(self):
+        if time.monotonic() - self._mounts_at > 30:  # mounts rarely change: re-list every 30 s
+            self._mounts, self._mounts_at = disk_mounts(), time.monotonic()
+        result, seen = [], set()
+        for mp in self._mounts:
+            u = disk_usage(mp)
+            if u and u[0] not in seen:  # two paths on the same filesystem count once
+                seen.add(u[0])
+                result.append({"path": mp, "total_mb": round(u[1] / 1048576),
+                               "used_mb": round(u[2] / 1048576), "avail_mb": round(u[3] / 1048576)})
+        return result
 
     def collect(self):
         now = time.monotonic()
@@ -343,7 +396,7 @@ class Collector:
         cpu = max(0.0, min(100.0, 100.0 * (1 - (idle - idle0) / max(total - total0, 1))))
 
         mem_total_kb, mem_used_kb = memory()
-        disk_total, disk_used, disk_avail = disk(DISK)
+        disks = self.disks()
 
         rx, tx = net_bytes(IFACE)
         rx0, tx0 = self._net_prev
@@ -409,10 +462,11 @@ class Collector:
             "load": [float(x) for x in read("/proc/loadavg").split()[:3]],
             "mem_total_mb": round(mem_total_kb / 1024),
             "mem_used_mb": round(mem_used_kb / 1024),
-            "disk_path": DISK,
-            "disk_total_mb": round(disk_total / 1048576),
-            "disk_used_mb": round(disk_used / 1048576),
-            "disk_avail_mb": round(disk_avail / 1048576),
+            # all partitions added up; "disks" has each one, so the page can warn when one fills up
+            "disk_total_mb": sum(d["total_mb"] for d in disks),
+            "disk_used_mb": sum(d["used_mb"] for d in disks),
+            "disk_avail_mb": sum(d["avail_mb"] for d in disks),
+            "disks": disks,
             "iface": IFACE,
             "rx_mbps": round(max(0, rx - rx0) * 8 / dt / 1e6, 3),
             "tx_mbps": round(max(0, tx - tx0) * 8 / dt / 1e6, 3),
